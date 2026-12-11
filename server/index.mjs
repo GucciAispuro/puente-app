@@ -28,7 +28,7 @@ import { machineStatus, topProcesses, power } from './machine.mjs';
 import { updateStatus, startUpdate } from './update.mjs';
 import { terminalSupport, listTerminals, openTerminal, attachTerminal, detachTerminal, writeTerminal, resizeTerminal, killTerminal, killAllTerminals } from './terminal.mjs';
 import { listFiles, listError, sendFile, receiveFile, makeFolder } from './files.mjs';
-import { screenStatus, savePassword, bridge } from './screen.mjs';
+import { screenStatus, savePassword, savedPassword, bridge } from './screen.mjs';
 import { handleMcp, mcpConfig, mcpEnable, mcpRotate, mcpActivity } from './mcp.mjs';
 import { handleGlasses, glassesTools, GLASSES_FREE, GLASSES_PATH, GLASSES_MODELS, GLASSES_NOTE } from './glasses.mjs';
 import { hermesStatus, hermesGatewayText, hermesGateway, hermesLogs, hermesChat, hermesReset, hermesSay, grokStatus, grokConfig, grokOpen } from './external.mjs';
@@ -1064,12 +1064,30 @@ async function listDirs(dir) {
   return { path: dir, parent: parent === dir ? null : parent, isGit, dirs: withGit, home: os.homedir() };
 }
 
+const extraOrigins = (process.env.PUENTE_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim().toLowerCase().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+/**
+ * Only Puente's own page may change things: the Origin must be the very
+ * host and port the request was sent to (localhost:4517, the MagicDNS name
+ * Tailscale Serve answers on...), or one named in PUENTE_ALLOWED_ORIGINS.
+ * Another web app on localhost:3000 or another device's *.ts.net is foreign.
+ */
 function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin || origin === 'null') return false;
+  let parsed;
   try {
-    return hostAllowed(new URL(req.headers.origin).host);
+    parsed = new URL(origin);
   } catch {
     return false;
   }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  if (extraOrigins.includes(parsed.origin.toLowerCase())) return true;
+  const host = String(req.headers.host || '').toLowerCase();
+  return !!host && parsed.host.toLowerCase() === host && hostAllowed(host);
 }
 
 function readBody(req, limit = 1 << 20) {
@@ -1207,6 +1225,7 @@ async function api(req, res, url) {
     return json(res, error ? 400 : 200, error ? { error } : { ok: true }), true;
   }
   if (route === 'GET /api/screen') return json(res, 200, await screenStatus()), true;
+  if (route === 'POST /api/screen/credentials') return json(res, 200, { password: savedPassword() }), true;
   if (route === 'POST /api/screen/password') {
     const body = await readBody(req);
     savePassword(body.password);
@@ -1322,7 +1341,15 @@ const server = http.createServer(async (req, res) => {
   if (TOKEN && url.searchParams.get('token')) {
     const given = url.searchParams.get('token');
     if (sameToken(given)) {
-      res.writeHead(302, { 'set-cookie': `puente_token=${encodeURIComponent(given)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, location: '/' });
+      // Same page without the token, so it stays out of history, bookmarks and Referer headers.
+      url.searchParams.delete('token');
+      const clean = url.pathname.startsWith('/') && !url.pathname.startsWith('//') ? url.pathname + url.search : '/';
+      res.writeHead(302, {
+        'set-cookie': `puente_token=${encodeURIComponent(given)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
+        location: clean,
+        'cache-control': 'no-store',
+        'referrer-policy': 'no-referrer',
+      });
       return res.end();
     }
   }
@@ -1363,7 +1390,7 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(200, {
     'content-type': MIME[ext] || 'application/octet-stream',
     'cache-control': file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
-    ...(ext === '.html' ? { 'content-security-policy': frameAncestors() } : {}),
+    ...(ext === '.html' ? { 'content-security-policy': frameAncestors(), 'referrer-policy': 'same-origin' } : {}),
   });
   fs.createReadStream(file).pipe(res);
 });
@@ -1377,13 +1404,7 @@ const screens = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
 
 server.on('upgrade', (req, socket, head) => {
-  const origin = req.headers.origin;
-  let originOk = false;
-  try {
-    originOk = !!origin && hostAllowed(new URL(origin).host);
-  } catch {
-    originOk = false;
-  }
+  const originOk = sameOrigin(req);
   const toScreen = req.url.startsWith('/vnc');
   if ((!req.url.startsWith('/ws') && !toScreen) || !hostAllowed(req.headers.host) || !originOk || !tokenOk(req)) {
     socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');

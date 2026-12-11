@@ -4,12 +4,13 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Consola web para manejar agentes de Claude Code en tu máquina, pensada para tu tailnet.",
+  "description": "Self-hosted web console for Claude Code, Codex and Antigravity coding agents, reachable from your tailnet.",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "vite build",
     "start": "node server/index.mjs",
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/test-origin.mjs",
     "app": "vite build && electron .",
     "dist": "vite build && electron-builder",
     "icons": "electron scripts/icons.mjs"
