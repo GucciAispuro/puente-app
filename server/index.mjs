@@ -1,0 +1,1482 @@
+// Puente server: serves the console, keeps the agents running and talks to
+// every open browser over one WebSocket.
+import http from 'node:http';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { db, save, flush, uid, HOME, deleteTranscript } from './store.mjs';
+import { randomAvatar, upgradeAvatars } from './avatars.mjs';
+import { Runtime, sessionsFor, importSession } from './agents.mjs';
+import { CodexRuntime, codexStatus, CODEX_MODES, CODEX_DEFAULT_MODE } from './codex.mjs';
+import { AntigravityRuntime, agyStatus, onAgyChange, AGY_MODES, AGY_DEFAULT_MODE } from './antigravity.mjs';
+import { toolsFor, handleBridge, BRIDGE_TOKEN } from './bridge.mjs';
+import { CREW_LIMITS } from './crew.mjs';
+import { LEGACY_USD_PER_TOKEN, LEGACY_GEMINI_USD_PER_TOKEN } from './prices.mjs';
+import { onChannelChange, channelView, channelViews, briefFor, holderOf, claimsOf, relPath, postToChannel, release, forgetAgent, deleteChannel, noteCollision, noteBlocked } from './channel.mjs';
+import { remoteStatus, setRemote, tailnetHosts, frameAncestors, changes, recentFolders, openOnHost, saveImages, saveFiles, uploadPath } from './extras.mjs';
+import { findFolders } from './find.mjs';
+import { logTurn, readHistory, deleteHistory, REPO_LOG } from './history.mjs';
+import { readUsage } from './usage.mjs';
+import { subscriptionStatus } from './subscriptions.mjs';
+import { pushKey, subscribe, unsubscribe, notify, deviceCount, pushLog } from './push.mjs';
+import { machineStatus, topProcesses, power } from './machine.mjs';
+import { updateStatus, startUpdate } from './update.mjs';
+import { terminalSupport, listTerminals, openTerminal, attachTerminal, detachTerminal, writeTerminal, resizeTerminal, killTerminal, killAllTerminals } from './terminal.mjs';
+import { listFiles, listError, sendFile, receiveFile, makeFolder } from './files.mjs';
+import { screenStatus, savePassword, bridge } from './screen.mjs';
+import { handleMcp, mcpConfig, mcpEnable, mcpRotate, mcpActivity } from './mcp.mjs';
+import { handleGlasses, glassesTools, GLASSES_FREE, GLASSES_PATH, GLASSES_MODELS, GLASSES_NOTE } from './glasses.mjs';
+import { hermesStatus, hermesGatewayText, hermesGateway, hermesLogs, hermesChat, hermesReset, hermesSay, grokStatus, grokConfig, grokOpen } from './external.mjs';
+
+const PORT = Number(process.env.PUENTE_PORT || process.env.PORT || 4517);
+const HOST = process.env.PUENTE_HOST || '127.0.0.1';
+const TOKEN = process.env.PUENTE_TOKEN || '';
+const EMBEDDED = !!process.env.PUENTE_EMBEDDED;
+const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+
+// Agents saved before the plush avatars get one now, and keep it.
+if (upgradeAvatars(db.agents)) save();
+
+// ---- access control --------------------------------------------------------
+// The console can run commands on this machine, so it only answers to hosts
+// that belong to it: localhost, this machine's names and its tailnet addresses.
+
+const extraHosts = (process.env.PUENTE_ALLOWED_HOSTS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const machine = os.hostname().toLowerCase();
+
+function hostAllowed(hostHeader) {
+  if (!hostHeader) return false;
+  let host = hostHeader.toLowerCase();
+  if (host.startsWith('[')) host = host.slice(1, host.indexOf(']'));
+  else host = host.replace(/:\d+$/, '');
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+  if (host === machine || host === machine.split('.')[0] || host === HOST.toLowerCase()) return true;
+  if (host.endsWith('.ts.net')) return true;
+  const m = host.match(/^100\.(\d+)\.\d+\.\d+$/); // tailnet range 100.64.0.0/10
+  if (m && Number(m[1]) >= 64 && Number(m[1]) <= 127) return true;
+  return extraHosts.includes(host);
+}
+
+/** Compared by digest, so neither the length nor the first wrong character shows in the time it takes. */
+function sameToken(given) {
+  const a = crypto.createHash('sha256').update(String(given)).digest();
+  const b = crypto.createHash('sha256').update(TOKEN).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function tokenOk(req) {
+  if (!TOKEN) return true;
+  const cookie = (req.headers.cookie || '').split(';').map((c) => c.trim()).find((c) => c.startsWith('puente_token='));
+  let given = '';
+  try { given = cookie ? decodeURIComponent(cookie.slice('puente_token='.length)) : ''; } catch { /* a malformed cookie is a wrong one */ }
+  return sameToken(given);
+}
+
+// Tokens Codex and Antigravity used before prices were kept get an estimate once, so each plan's figure does not start from zero.
+for (const a of db.agents) {
+  if (a.engine === 'codex' && a.tokens && a.tokensUsd === undefined) a.tokensUsd = a.tokens * LEGACY_USD_PER_TOKEN;
+  if (a.engine === 'antigravity' && a.tokens && a.tokensUsd === undefined) a.tokensUsd = a.tokens * LEGACY_GEMINI_USD_PER_TOKEN;
+  if (a.codexTokens && a.codexUsd === undefined) a.codexUsd = a.codexTokens * LEGACY_USD_PER_TOKEN;
+}
+
+// ---- runtimes and broadcasting --------------------------------------------
+
+const runtimes = new Map();
+const clients = new Set();
+let limits = null;
+let learnedModels = false;
+
+function runtime(agentId) {
+  let rt = runtimes.get(agentId);
+  if (!rt) {
+    const agent = db.agents.find((a) => a.id === agentId);
+    if (!agent) return null;
+    // Three kinds of agent, one surface: Claude Code by default, Codex or Antigravity when the agent was created as one.
+    rt = agent.engine === 'codex' ? new CodexRuntime(agent, hub) : agent.engine === 'antigravity' ? new AntigravityRuntime(agent, hub) : new Runtime(agent, hub);
+    runtimes.set(agentId, rt);
+  }
+  return rt;
+}
+
+const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
+const broadcast = (msg) => {
+  const text = JSON.stringify(msg);
+  for (const ws of clients) if (ws.readyState === 1) ws.send(text);
+};
+const toSubscribers = (agentId, msg) => {
+  const text = JSON.stringify(msg);
+  for (const ws of clients) if (ws.readyState === 1 && ws.sub === agentId) ws.send(text);
+};
+
+const publicAgents = () => db.agents.map((a) => runtime(a.id).snapshot());
+const meta = () => ({
+  workspaces: db.workspaces,
+  projects: db.projects,
+  agents: publicAgents(),
+  models: db.models,
+  commands: db.commands || null,
+  limits,
+  host: { name: machine, home: os.homedir(), platform: process.platform, sep: path.sep },
+  engines: { codex: codexStatus(), antigravity: agyStatus() },
+});
+const broadcastMeta = () => broadcast({ t: 'meta', ...meta() });
+// What the Antigravity account offers arrives a moment after it is first asked for.
+onAgyChange(() => broadcastMeta());
+onChannelChange((projectId) => broadcast({ t: 'channel', projectId, channel: channelView(projectId) }));
+
+// ---- notifications to devices where Puente is closed ---------------------------
+
+const oneLine = (s, n) => {
+  const t = String(s ?? '').replace(/[`*_#>]/g, '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+};
+
+/** What a pending request is asking for, in a line. */
+function describeRequest(req) {
+  if (!req) return '';
+  const input = req.input || {};
+  if (req.toolName === 'AskUserQuestion') return input.questions?.[0]?.question || 'Tiene una pregunta';
+  if (req.toolName === 'ExitPlanMode') return 'Terminó el plan y espera tu aprobación';
+  if (req.toolName === 'mcp__puente__spawn_agent') return `Quiere lanzar otro agente: ${input.title || input.task || ''}`;
+  if (req.toolName === 'Bash') return `Quiere ejecutar: ${input.command || ''}`;
+  if (typeof input.file_path === 'string') return `Quiere editar ${path.basename(input.file_path)}`;
+  return `Quiere usar ${req.toolName.replace(/^mcp__/, '').replace(/__/g, ' · ')}`;
+}
+
+const pushedAt = new Map();
+
+function alertDevices(rt, kind) {
+  if (!deviceCount()) return;
+  // Several requests in a burst are one interruption, not several.
+  const key = rt.agent.id + kind;
+  if (Date.now() - (pushedAt.get(key) || 0) < 3000) return;
+  pushedAt.set(key, Date.now());
+  const project = db.projects.find((p) => p.id === rt.agent.projectId);
+  const where = project?.name || 'Puente';
+  let title;
+  let body;
+  if (kind === 'waiting') {
+    title = `Te necesita: ${where}`;
+    body = describeRequest([...rt.pending.values()].at(-1)?.req);
+  } else if (kind === 'blocked') {
+    title = `Se detuvo: ${where}`;
+    body = rt.agent.error;
+  } else {
+    title = `Terminó: ${where}`;
+    body = [...rt.loadItems()].reverse().find((i) => i.kind === 'assistant')?.text;
+  }
+  // A device that is showing Puente right now already sees it happen.
+  const watching = new Set([...clients].filter((ws) => ws.readyState === 1 && ws.visible && ws.pushEndpoint).map((ws) => ws.pushEndpoint));
+  notify({ title, body: oneLine(body, 180) || oneLine(rt.agent.title, 180), tag: rt.agent.id, url: `/?agent=${rt.agent.id}` }, watching);
+}
+
+const hub = {
+  // What Puente adds to an agent's tools: the project's channel, and a way to ask the other engine.
+  tools: (rt) => toolsFor(rt, rt.agent.via === 'glasses' ? glassesTools(rt, mcpSurface) : []),
+  // The agent of the glasses reaches the other agents without a permission card: nobody could answer one from the glasses.
+  free: (rt, toolName) => rt.agent.via === 'glasses' && GLASSES_FREE.has(toolName),
+  /**
+   * The other agents of this agent's project that are in play: working now,
+   * given something to do in the last hour, or holding a claim. An agent left
+   * from last week is not company.
+   */
+  peers(rt) {
+    const held = new Set(claimsOf(rt.agent.projectId).map((k) => k.agentId));
+    return db.agents
+      .filter((a) => a.projectId === rt.agent.projectId && a.id !== rt.agent.id && !a.archived && (runtimes.get(a.id)?.running || Date.now() - (a.activeAt || 0) < 3_600_000 || held.has(a.id)))
+      .map((a) => ({ id: a.id, title: a.title, running: !!runtimes.get(a.id)?.running }));
+  },
+  brief(rt) {
+    const a = rt.agent;
+    // Until the agent has named its conversation, each message reminds it to.
+    // Antigravity names its conversations on its own, and has no set_title tool to do it with.
+    const naming = a.titleLocked || a.selfTitled || a.engine === 'antigravity' ? '' : '<puente-note>This note comes from Puente, not from the user. Name this conversation with the set_title tool as soon as you understand the task: 3 to 6 words, in the language the user writes in.</puente-note>';
+    return [a.via === 'glasses' ? GLASSES_NOTE : '', naming, handoffNote(rt), briefFor(a.projectId, a, hub.peers(rt), a.engine !== 'antigravity')].filter(Boolean).join('\n\n');
+  },
+  crew: {
+    setTitle(rt, title) {
+      const a = rt.agent;
+      const name = oneLine(title, 60);
+      if (!name) throw new Error('Give a title of 3 to 6 words.');
+      if (a.titleLocked) return 'The user chose the name of this conversation, so it stays as it is. Do not call set_title again.';
+      Object.assign(a, { title: name, titled: true, selfTitled: true });
+      rt.changed();
+      return `This conversation is now called "${name}".`;
+    },
+    /** The agents this one started that still exist. */
+    children: (rt) => db.agents.filter((a) => a.parentId === rt.agent.id && !a.archived),
+    spawn(rt, { task, title, engine }) {
+      const parent = rt.agent;
+      const project = db.projects.find((p) => p.id === parent.projectId);
+      if (!project) throw new Error('This project no longer exists.');
+      task = String(task || '').trim();
+      if (!task) throw new Error('Say what the new agent should do in "task".');
+      if (task.length > CREW_LIMITS.taskChars) throw new Error(`"task" is too long (limit ${CREW_LIMITS.taskChars} characters).`);
+      if (task.startsWith('/')) throw new Error('A task cannot start with "/": slash commands are run by the user in Puente.');
+      if (engine !== undefined && engine !== 'claude' && engine !== 'codex') throw new Error('"engine" is "claude" or "codex".');
+      // One level only: a helper that could start helpers is how this runs away.
+      if (parent.parentId) throw new Error('You were started by another agent, and a helper cannot start helpers. Do the work yourself, or tell the agent that started you what else is needed.');
+      const mine = db.agents.filter((a) => a.parentId === parent.id);
+      if (mine.length >= CREW_LIMITS.inTotal) throw new Error(`You already started ${mine.length} agents in this conversation, which is the limit. Do the rest yourself or ask the user.`);
+      const busy = (a) => !a.archived && (runtimes.get(a.id)?.running || runtimes.get(a.id)?.pending.size);
+      if (mine.filter(busy).length >= CREW_LIMITS.atOnce) throw new Error(`${CREW_LIMITS.atOnce} of your agents are still working or waiting for the user, which is the limit at once. Use agents_wait first.`);
+      if (db.agents.filter((a) => a.projectId === project.id && busy(a)).length >= CREW_LIMITS.perProject) throw new Error(`${CREW_LIMITS.perProject} agents are already working in this project, which is the limit. Wait for some to finish.`);
+      const codex = engine === 'codex';
+      if (codex) {
+        if (!codexStatus().available) throw new Error('Codex is not installed or not signed in on this machine. Use engine "claude".');
+        // A Codex agent acts without asking, so starting one needs a person to have seen this request on a permission card.
+        const asked = parent.engine !== 'codex' && ['default', 'acceptEdits', 'plan'].includes(parent.permissionMode || 'default');
+        if (!asked) throw new Error('A Codex helper edits without asking, so it can only be started when the user approves the request on a card, and your permission mode shows none. Use engine "claude", which asks the user before acting.');
+      }
+      // Never inherited: Claude Code asks before acting, and Codex stays inside the project folder.
+      const kind = codex ? { engine: 'codex', model: 'default', effort: null, permissionMode: CODEX_DEFAULT_MODE } : { permissionMode: 'default' };
+      const agent = newAgent(project, { ...kind, parentId: parent.id, title: oneLine(title, 60) || oneLine(task, 52), titled: true, selfTitled: true, ...(parent.cwd ? { cwd: parent.cwd } : {}) });
+      broadcastMeta();
+      runtime(agent.id).send(task, [], { via: `agent:${parent.title}` });
+      return JSON.stringify({ agent_id: agent.id, engine: codex ? 'codex' : 'claude', status: 'thinking', note: codex ? 'Started with Codex. It edits and runs commands on its own inside the project folder. Collect its result with agents_wait.' : 'Started. It asks the user for permission in Puente before editing files or running commands. Collect its result with agents_wait.' }, null, 1);
+    },
+    child(rt, agentId) {
+      const a = db.agents.find((x) => x.id === agentId && x.parentId === rt.agent.id && !x.archived);
+      if (!a) throw new Error(`"${agentId}" is not an agent you started. You can only reach the ones spawn_agent returned.`);
+      return runtime(a.id);
+    },
+    message(rt, agentId, message) {
+      const child = hub.crew.child(rt, String(agentId || ''));
+      message = String(message || '').trim();
+      if (!message) throw new Error('Missing "message".');
+      if (message.length > CREW_LIMITS.taskChars) throw new Error(`"message" is too long (limit ${CREW_LIMITS.taskChars} characters).`);
+      if (message.startsWith('/')) throw new Error('A message cannot start with "/": slash commands are run by the user in Puente.');
+      if (child.pending.size) throw new Error('That agent is waiting for the user to approve or answer something in Puente. It takes no messages until that is settled there.');
+      child.send(message, [], { via: `agent:${rt.agent.title}` });
+      return 'Sent.';
+    },
+    async wait(rt, ids, minutes) {
+      const targets = Array.isArray(ids) && ids.length ? ids.map((id) => hub.crew.child(rt, String(id))) : hub.crew.children(rt).map((a) => runtime(a.id));
+      if (!targets.length) return 'You have not started any agents.';
+      const limit = Math.min(Math.max(Number(minutes) || CREW_LIMITS.waitMinutes, 0.1), CREW_LIMITS.waitMinutesMax) * 60_000;
+      const until = Date.now() + limit;
+      const settled = (c) => !c.running || c.pending.size > 0;
+      // Stops early when this agent's own turn was interrupted: nobody is listening any more.
+      while (Date.now() < until && !targets.every(settled) && rt.running && !rt.interrupting) await new Promise((r) => setTimeout(r, 1000));
+      return JSON.stringify(
+        targets.map((c) => {
+          const items = c.loadItems();
+          const answer = [...items].reverse().find((i) => i.kind === 'assistant')?.text;
+          return {
+            agent_id: c.agent.id,
+            title: c.agent.title,
+            status: c.status(),
+            ...(c.pending.size ? { waiting_for_user: [...c.pending.values()].map((p) => describeRequest(p.req)), note: 'Only the user can answer this, in Puente.' } : {}),
+            ...(c.agent.error ? { error: c.agent.error } : {}),
+            last_answer: clipText(answer, 6000),
+          };
+        }),
+        null,
+        1,
+      );
+    },
+  },
+  /**
+   * Why this agent may not change this file right now, or null. A file that
+   * passes stays in the agent's hands until its turn ends, so a second agent in
+   * the same folder cannot edit it at the same time.
+   */
+  guard(rt, file) {
+    const root = rt.cwd();
+    const mine = rt.agent.projectId;
+    const k = holderOf(mine, rt.agent.id, root, file);
+    if (k) noteBlocked(mine, rt.agent, relPath(root, file), { id: k.agentId, title: k.name }, 'claim');
+    if (k) return `Blocked by Puente: this file is held by agent "${k.name || k.agentId}" for "${k.what}". Do not change it by any other means either. Tell the user, or ask that agent with channel_post, and wait until it is released.`;
+    const key = relPath(root, file)?.toLowerCase();
+    if (key == null) return null;
+    for (const other of runtimes.values()) {
+      if (other !== rt && other.running && other.agent.projectId === mine && other.cwd() === root && other.held?.has(key)) {
+        noteBlocked(mine, rt.agent, relPath(root, file), other.agent, 'busy');
+        return `Blocked by Puente: agent "${other.agent.title}" is changing this same file right now, in this same folder. Wait for it to finish its turn or work on something else, and tell the user.`;
+      }
+    }
+    rt.held.add(key);
+    return null;
+  },
+  /** A change by an engine that cannot be stopped first: remember it, and say so on the channel when the file was someone else's. */
+  touched(rt, file) {
+    const root = rt.cwd();
+    const rel = relPath(root, file);
+    if (rel == null) return;
+    rt.held.add(rel.toLowerCase());
+    const k = holderOf(rt.agent.projectId, rt.agent.id, root, file);
+    if (k) noteCollision(rt.agent.projectId, rt.agent, rel, k);
+  },
+  bridge: (rt) => ({ url: `http://127.0.0.1:${PORT}/bridge/${rt.agent.id}`, token: BRIDGE_TOKEN }),
+  agentChanged: (rt) => broadcast({ t: 'agent', agent: rt.snapshot() }),
+  item: (rt, item) => toSubscribers(rt.agent.id, { t: 'item', agentId: rt.agent.id, item }),
+  itemRemoved: (rt, itemId) => toSubscribers(rt.agent.id, { t: 'itemRemoved', agentId: rt.agent.id, itemId }),
+  delta: (rt, itemId, text) => toSubscribers(rt.agent.id, { t: 'delta', agentId: rt.agent.id, itemId, text }),
+  error: (message) => broadcast({ t: 'error', message }),
+  attention(rt, kind) {
+    broadcast({ t: 'attention', agentId: rt.agent.id, kind });
+    alertDevices(rt, kind);
+  },
+  rateLimit(info) {
+    const windows = info?.unifiedWindows || {};
+    limits = Object.entries(windows).map(([key, w]) => ({ key, utilization: w.utilization, resetsAt: w.resetsAt, status: w.status }));
+    broadcast({ t: 'limits', limits });
+  },
+  async learnModels(q) {
+    if (learnedModels || !q) return;
+    learnedModels = true;
+    try {
+      const models = await q.supportedModels();
+      db.models = models.map((m) => ({
+        value: m.value,
+        name: m.displayName,
+        description: m.description,
+        efforts: m.supportsEffort ? m.supportedEffortLevels || [] : [],
+      }));
+      const commands = await q.supportedCommands().catch(() => []);
+      db.commands = commands.slice(0, 600).map((c) => ({ name: c.name, description: String(c.description || '').slice(0, 140), hint: c.argumentHint || '' }));
+      save();
+      broadcast({ t: 'models', models: db.models, commands: db.commands });
+    } catch {
+      learnedModels = false;
+    }
+  },
+  async logTurn(rt, { committed, cwd, ...entry }) {
+    const project = db.projects.find((p) => p.id === rt.agent.projectId);
+    if (!project) return;
+    // The agent committed during the turn: ask git which commits, instead of guessing from its output.
+    if (committed && cwd && !entry.commits.length) {
+      const since = new Date(entry.ts - entry.durationMs - 1000).toISOString();
+      const r = await git(cwd, ['log', `--since=${since}`, '--format=%h', '-n', '10']);
+      if (r.ok) entry.commits = r.stdout.split('\n').filter(Boolean).reverse();
+    }
+    await logTurn(project, entry);
+    broadcast({ t: 'history', projectId: project.id });
+  },
+  turnEnded(rt, failed) {
+    // The engine an agent was moved to has the earlier conversation once a turn of its own ended well.
+    if (!failed && rt.agent.handoff && rt.agent.sessionId) {
+      delete rt.agent.handoff;
+      save();
+    }
+    hub.attention(rt, failed ? 'blocked' : 'done');
+    const project = db.projects.find((p) => p.id === rt.agent.projectId);
+    if (project) refreshGit(project);
+  },
+};
+
+// ---- git -------------------------------------------------------------------
+
+// Background git calls must never pile up or hang the server: a repo whose
+// files are not on disk yet (cloud-synced folders) can block git for minutes.
+const git = (cwd, args) =>
+  new Promise((resolve) => {
+    execFile('git', ['-C', cwd, ...args], { timeout: 8000, killSignal: 'SIGKILL', maxBuffer: 4 << 20, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (err, stdout, stderr) =>
+      resolve({ ok: !err, stdout: stdout || '', stderr: stderr || '' }),
+    );
+  });
+
+async function gitInfo(dir) {
+  const r = await git(dir, ['status', '--porcelain=v2', '--branch', '--no-ahead-behind']);
+  if (!r.ok) return null;
+  let branch = '';
+  let dirty = 0;
+  for (const line of r.stdout.split('\n')) {
+    if (line.startsWith('# branch.head ')) branch = line.slice(14);
+    else if (line && !line.startsWith('#')) dirty++;
+  }
+  return { branch, dirty };
+}
+
+const gitBusy = new Set();
+
+async function refreshGit(project) {
+  if (gitBusy.has(project.id)) return; // the previous check has not come back yet
+  gitBusy.add(project.id);
+  try {
+    const info = await gitInfo(project.path);
+    if (JSON.stringify(info) !== JSON.stringify(project.git ?? null)) {
+      project.git = info;
+      save();
+      broadcast({ t: 'project', project });
+    }
+  } finally {
+    gitBusy.delete(project.id);
+  }
+}
+
+const refreshAllGit = () => db.projects.forEach((p) => refreshGit(p));
+
+// ---- commands ----------------------------------------------------------------
+
+/** How an agent starts on an engine: like the last one of that kind, since a Claude model means nothing to Codex, and the other way round. */
+function startingKind(projectId, engine) {
+  const same = [...db.agents].reverse().filter((a) => (a.engine || 'claude') === engine);
+  const last = same.find((a) => a.projectId === projectId) || same[0];
+  // The mode that skips every check is never inherited, on any engine.
+  const permissionMode =
+    engine === 'codex'
+      ? last?.permissionMode === 'workspace-write' || last?.permissionMode === 'read-only'
+        ? last.permissionMode
+        : CODEX_DEFAULT_MODE
+      : engine === 'antigravity'
+        ? AGY_MODES.includes(last?.permissionMode) && last.permissionMode !== 'bypass' ? last.permissionMode : AGY_DEFAULT_MODE
+        : last?.permissionMode === 'bypassPermissions'
+          ? 'default'
+          : last?.permissionMode || 'default';
+  return { model: last?.model || 'default', effort: last?.effort || null, permissionMode };
+}
+
+const ENGINE_NAME = { claude: 'Claude Agent', codex: 'Codex', antigravity: 'Antigravity' };
+const ENGINE_PLAN = { claude: 'claude', codex: 'chatgpt', antigravity: 'google' };
+
+/** What an agent has used in dollars: on the engine it runs on now, and on the ones it ran on before. */
+const spentUsd = (a) => (a.engine ? a.tokensUsd || 0 : a.costUsd || 0) + Object.values(a.past || {}).reduce((n, p) => n + (p.usd || 0), 0);
+
+/** An agent leaving an engine: what it used there is set aside under that plan, so each plan keeps what was spent on it. */
+function bankSpend(a) {
+  const plan = ENGINE_PLAN[a.engine || 'claude'];
+  a.past ??= {};
+  const kept = (a.past[plan] ??= { usd: 0, tokens: 0 });
+  kept.usd += (a.engine ? a.tokensUsd : a.costUsd) || 0;
+  kept.tokens += a.tokens || 0;
+  Object.assign(a, { costUsd: 0, tokens: 0, tokensUsd: 0 });
+}
+
+const HANDOFF_CHARS = 48_000;
+
+/**
+ * For an agent that was moved to another engine: what was said and done before,
+ * as text, since the new engine starts with no memory of it. It goes with every
+ * message until a turn ends well. An engine the agent comes back to still has
+ * its own session, and gets only what happened while it was away.
+ */
+function handoffNote(rt) {
+  const a = rt.agent;
+  const h = a.handoff;
+  if (!h) return '';
+  const lines = [];
+  for (const it of rt.loadItems()) {
+    if ((it.ts || 0) > h.at || (it.ts || 0) <= (h.since || -1)) continue;
+    if (it.kind === 'user' && it.text) lines.push(`USER: ${it.text}`);
+    else if (it.kind === 'assistant' && it.text) lines.push(`ASSISTANT: ${it.text}`);
+    else if (it.kind === 'tool') {
+      const i = it.input || {};
+      const what = i.command || i.file_path || i.path || i.pattern || i.query || i.url || '';
+      lines.push(`[${it.name}${what ? ` ${oneLine(String(what), 200)}` : ''}${it.status && it.status !== 'ok' ? ` (${it.status})` : ''}]`);
+    }
+  }
+  if (!lines.length) return '';
+  const whole = lines.join('\n\n');
+  let shown = whole;
+  let where = '';
+  if (whole.length > HANDOFF_CHARS) {
+    // The task as it was first given, and the latest part: the middle is left in a file the agent can read.
+    const tail = whole.slice(-HANDOFF_CHARS + 4000);
+    shown = `${lines[0].slice(0, 4000)}\n\n[... the middle of the conversation is left out here ...]\n\n${tail.slice(tail.indexOf('\n\n') + 2)}`;
+    try {
+      const dir = path.join(HOME, 'handoffs');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, `${a.id}.md`);
+      fs.writeFileSync(file, whole);
+      where = ` The middle part is left out below; the whole of it is in the file ${file}, which you can read if you need a detail.`;
+    } catch {
+      where = ' The middle part is left out below.';
+    }
+  }
+  const mine = ENGINE_NAME[a.engine || 'claude'];
+  const intro = h.since
+    ? `The user took this conversation to ${ENGINE_NAME[h.from]} for a while and has now brought it back to you (${mine}). What was said and done while you were away is below, oldest first.`
+    : `This conversation was started with ${ENGINE_NAME[h.from]}, and the user has moved it to you (${mine}) to carry on. You have no memory of it: what was said and done so far is below, oldest first.`;
+  return `<puente-note>This note comes from Puente, not from the user. ${intro}${where} The files in the project folder are as that work left them: look at their state (git status and git diff, where it is a repository) before changing anything, and do not redo what is already done. Then go on with what the user asks.\n<earlier-conversation>\n${shown}\n</earlier-conversation></puente-note>`;
+}
+
+function newAgent(project, extra = {}) {
+  const avatar = randomAvatar(db.agents.filter((a) => a.projectId === project.id && !a.archived).map((a) => a.avatar.type));
+  const engine = extra.engine || 'claude';
+  const agent = {
+    id: uid(),
+    projectId: project.id,
+    title: 'Nuevo agente',
+    titled: false,
+    ...startingKind(project.id, engine),
+    sessionId: null,
+    avatar,
+    costUsd: 0,
+    context: null,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    ...extra,
+  };
+  db.agents.push(agent);
+  save();
+  return agent;
+}
+
+/** Agents that were created and never given an instruction are clutter. */
+function purgeUnused(projectId) {
+  const stale = db.agents.filter((a) => a.projectId === projectId && !a.sessionId && !a.titled && !a.worktree && !runtimes.get(a.id)?.running);
+  for (const a of stale) {
+    runtimes.get(a.id)?.stop();
+    runtimes.delete(a.id);
+    deleteTranscript(a.id);
+  }
+  if (stale.length) db.agents = db.agents.filter((a) => !stale.includes(a));
+}
+
+/** A branch and a folder of its own for one agent. Returns what the agent carries, or why it could not be made. */
+async function addWorktree(project) {
+  const id = uid().slice(0, 6);
+  const dir = path.join(HOME, 'worktrees', `${path.basename(project.path)}-${id}`);
+  const branch = `puente/${id}`;
+  await fsp.mkdir(path.dirname(dir), { recursive: true });
+  const r = await git(project.path, ['worktree', 'add', '-b', branch, dir]);
+  if (!r.ok) return { error: `No se pudo crear el worktree: ${r.stderr.trim().split('\n').pop()}` };
+  return { cwd: dir, worktree: { path: dir, branch } };
+}
+
+async function removeWorktree(agent) {
+  if (!agent.worktree) return '';
+  const project = db.projects.find((p) => p.id === agent.projectId);
+  if (!project) return '';
+  const info = await gitInfo(agent.worktree.path);
+  if (info && info.dirty > 0) return `El worktree ${agent.worktree.path} tiene cambios sin guardar y se conservó`;
+  await git(project.path, ['worktree', 'remove', agent.worktree.path]);
+  return '';
+}
+
+/** Send a terminal's output to this socket. Returns what it printed before, or null if it is gone. */
+function follow(ws, id) {
+  ws.terms ??= new Map();
+  const old = ws.terms.get(id);
+  if (old) detachTerminal(id, old);
+  const fn = (msg) => {
+    send(ws, msg);
+    if (msg.t === 'term.exit') {
+      ws.terms.delete(id);
+      terminalSupport().then((support) => send(ws, { t: 'term.list', ...support, terminals: listTerminals() }));
+    }
+  };
+  const replay = attachTerminal(id, fn);
+  if (replay !== null) ws.terms.set(id, fn);
+  return replay;
+}
+
+const handlers = {
+  sub(ws, { agentId }) {
+    ws.sub = agentId || null;
+    const rt = agentId && runtime(agentId);
+    if (rt) send(ws, { t: 'items', agentId, items: rt.loadItems() });
+  },
+  // Terminals on the host. A socket follows the ones it attached to and lets go of them when it closes.
+  async 'term.list'(ws) {
+    send(ws, { t: 'term.list', ...(await terminalSupport()), terminals: listTerminals() });
+  },
+  async 'term.open'(ws, { cols, rows }) {
+    const made = await openTerminal({ cols, rows });
+    if (made.error) return send(ws, { t: 'error', message: made.error });
+    follow(ws, made.id);
+    send(ws, { t: 'term.opened', terminal: made });
+    broadcast({ t: 'term.list', ...(await terminalSupport()), terminals: listTerminals() });
+  },
+  'term.attach'(ws, { id }) {
+    const replay = follow(ws, id);
+    send(ws, replay === null ? { t: 'term.exit', id, code: null } : { t: 'term.replay', id, data: replay });
+  },
+  'term.detach'(ws, { id }) {
+    const fn = ws.terms?.get(id);
+    if (fn) detachTerminal(id, fn);
+    ws.terms?.delete(id);
+  },
+  'term.in'(ws, { id, data }) {
+    writeTerminal(id, data);
+  },
+  'term.resize'(ws, { id, cols, rows }) {
+    resizeTerminal(id, cols, rows);
+  },
+  'term.kill'(ws, { id }) {
+    killTerminal(id);
+  },
+  presence(ws, { visible, endpoint, can }) {
+    ws.visible = !!visible;
+    ws.pushEndpoint = typeof endpoint === 'string' ? endpoint : null;
+    // Note once per change what each browser can do about notifications.
+    const state = can ? JSON.stringify(can) : '';
+    if (state && state !== ws.can && !/Electron/.test(ws.agent || '')) pushLog(`conectado ${state} · ${ws.agent || ''}`);
+    ws.can = state;
+  },
+  seen(ws, { agentId }) {
+    runtime(agentId)?.seen();
+  },
+  async send(ws, { agentId, text, images, files, also }) {
+    const rt = runtime(agentId);
+    // Nothing is written to disk for an agent that is not there.
+    if (!rt) return;
+    // A first message can go to several engines at once: each of the others gets an agent of its own, next to this one.
+    const first = !rt.agent.sessionId && !rt.running && rt.loadItems().length === 0;
+    const own = rt.agent.engine || 'claude';
+    const others = first && Array.isArray(also) ? [...new Set(also)].filter((e) => ['claude', 'codex', 'antigravity'].includes(e) && e !== own) : [];
+    rt.send(String(text || ''), saveImages(images), { files: saveFiles(files) });
+    const project = others.length && db.projects.find((p) => p.id === rt.agent.projectId);
+    if (!project) return;
+    for (const engine of others) {
+      const missing = engine === 'codex' ? !codexStatus().available && 'Codex' : engine === 'antigravity' ? !agyStatus().available && 'Antigravity CLI' : '';
+      if (missing) {
+        send(ws, { t: 'error', message: `${missing} no está instalado en esta máquina: el mensaje no salió con ese motor` });
+        continue;
+      }
+      const extra = engine === 'claude' ? {} : { engine };
+      // An agent that works in a worktree gets companions with one each, so none of them lands in the project's own folder.
+      if (rt.agent.worktree) {
+        const made = await addWorktree(project);
+        if (made.error) {
+          send(ws, { t: 'error', message: made.error });
+          continue;
+        }
+        Object.assign(extra, made);
+      }
+      // Each one keeps its own copy of what was attached.
+      runtime(newAgent(project, extra).id).send(String(text || ''), saveImages(images), { files: saveFiles(files) });
+    }
+    broadcastMeta();
+  },
+  interrupt(ws, { agentId }) {
+    runtime(agentId)?.interrupt();
+  },
+  compact(ws, { agentId }) {
+    runtime(agentId)?.send('/compact');
+  },
+  stop(ws, { agentId }) {
+    runtime(agentId)?.stop();
+  },
+  setModel(ws, { agentId, model }) {
+    runtime(agentId)?.setModel(String(model));
+  },
+  /**
+   * Choose which engine an agent runs on. Before its first message that is all
+   * there is to it. Afterwards the conversation stays in Puente and the new
+   * engine is told what happened so far, since each engine keeps its own
+   * session and cannot read another's.
+   */
+  setEngine(ws, { agentId, engine }) {
+    const agent = db.agents.find((a) => a.id === agentId);
+    if (!agent || !ENGINE_NAME[engine]) return;
+    const from = agent.engine || 'claude';
+    if (engine === from) return;
+    const old = runtime(agentId);
+    if (old.running || old.pending?.size) return send(ws, { t: 'error', message: 'Interrumpe al agente antes de cambiarlo de motor' });
+    if (engine === 'codex' && !codexStatus().available) return send(ws, { t: 'error', message: 'Codex no está instalado en esta máquina. Instálalo e inicia sesión con: codex login' });
+    if (engine === 'antigravity' && !agyStatus().available) return send(ws, { t: 'error', message: 'Antigravity CLI no está instalado en esta máquina. Instálalo desde antigravity.google e inicia sesión corriendo: agy' });
+    const used = !!agent.sessionId || old.loadItems().length > 0;
+    old.stop();
+    runtimes.delete(agentId);
+    const now = Date.now();
+    let back = null;
+    if (used) {
+      bankSpend(agent);
+      // The session on the engine it leaves is kept, to pick it up if the agent comes back.
+      agent.sessions ??= {};
+      if (agent.sessionId) agent.sessions[from] = { id: agent.sessionId, leftAt: now, sdkTotal: agent.sdkTotal, sdkTokens: agent.sdkTokens };
+      back = agent.sessions[engine] || null;
+      delete agent.sessions[engine];
+      // Moved twice before a turn ended well: the engine in between learned nothing, so the story still starts where it did.
+      agent.handoff = { from: agent.handoff && !back ? agent.handoff.from : from, at: now, ...(back ? { since: back.leftAt } : {}) };
+    }
+    // Asked before the agent counts as one of that kind, or it would start like itself.
+    const kind = startingKind(agent.projectId, engine);
+    if (engine === 'claude') delete agent.engine;
+    else agent.engine = engine;
+    Object.assign(agent, kind, { sessionId: back?.id || null, context: null, error: null });
+    delete agent.sdkTotal;
+    delete agent.sdkTokens;
+    if (back?.sdkTotal != null) agent.sdkTotal = back.sdkTotal;
+    if (back?.sdkTokens != null) agent.sdkTokens = back.sdkTokens;
+    save();
+    const rt = runtime(agentId);
+    if (used) rt.note(`Desde aquí continúa ${ENGINE_NAME[engine]}. ${back ? 'Retoma su propia sesión y Puente le pasa lo que pasó mientras tanto' : `Empieza sin memoria de lo anterior: Puente le pasa la conversación con ${ENGINE_NAME[from]} junto con tu siguiente mensaje`}.`);
+    broadcast({ t: 'agent', agent: rt.snapshot() });
+  },
+  setEffort(ws, { agentId, effort }) {
+    runtime(agentId)?.setEffort(effort ? String(effort) : null);
+  },
+  setMode(ws, { agentId, mode }) {
+    const rt = runtime(agentId);
+    const allowed = rt?.agent.engine === 'codex' ? CODEX_MODES : rt?.agent.engine === 'antigravity' ? AGY_MODES : ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'];
+    if (allowed.includes(mode)) rt.setMode(mode);
+  },
+  permission(ws, { agentId, requestId, decision, message, updatedInput }) {
+    runtime(agentId)?.resolvePermission(requestId, decision, { message, updatedInput });
+  },
+
+  createWorkspace(ws, { name }) {
+    const workspace = { id: uid(), name: String(name || 'Workspace').slice(0, 60) };
+    db.workspaces.push(workspace);
+    save();
+    broadcastMeta();
+    send(ws, { t: 'created', kind: 'workspace', id: workspace.id });
+  },
+  renameWorkspace(ws, { id, name }) {
+    const w = db.workspaces.find((x) => x.id === id);
+    if (w && name) w.name = String(name).slice(0, 60);
+    save();
+    broadcastMeta();
+  },
+  deleteWorkspace(ws, { id }) {
+    if (db.workspaces.length <= 1) return send(ws, { t: 'error', message: 'Tiene que quedar al menos un workspace' });
+    if (db.projects.some((p) => p.workspaceId === id)) return send(ws, { t: 'error', message: 'Mueve o quita sus proyectos antes de borrar el workspace' });
+    db.workspaces = db.workspaces.filter((w) => w.id !== id);
+    save();
+    broadcastMeta();
+  },
+
+  async createProject(ws, { workspaceId, path: dir, name }) {
+    dir = path.resolve(String(dir || ''));
+    const stat = await fsp.stat(dir).catch(() => null);
+    if (!stat?.isDirectory()) return send(ws, { t: 'error', message: 'Esa carpeta no existe en esta máquina' });
+    const existing = db.projects.find((p) => p.path === dir);
+    if (existing) {
+      existing.workspaceId = workspaceId;
+      save();
+      broadcastMeta();
+      return send(ws, { t: 'created', kind: 'project', id: existing.id });
+    }
+    const project = { id: uid(), workspaceId, name: String(name || path.basename(dir)).slice(0, 80), path: dir, git: null };
+    db.projects.push(project);
+    save();
+    broadcastMeta();
+    refreshGit(project);
+    send(ws, { t: 'created', kind: 'project', id: project.id });
+  },
+  moveProject(ws, { id, workspaceId }) {
+    const p = db.projects.find((x) => x.id === id);
+    if (p && db.workspaces.some((w) => w.id === workspaceId)) p.workspaceId = workspaceId;
+    save();
+    broadcastMeta();
+  },
+  pinProject(ws, { id, pinned }) {
+    const p = db.projects.find((x) => x.id === id);
+    if (p) p.pinned = !!pinned;
+    save();
+    broadcastMeta();
+  },
+  setProjectLog(ws, { id, repo }) {
+    const p = db.projects.find((x) => x.id === id);
+    if (p) p.logToRepo = !!repo;
+    save();
+    broadcastMeta();
+  },
+  renameProject(ws, { id, name }) {
+    const p = db.projects.find((x) => x.id === id);
+    if (p && name) p.name = String(name).slice(0, 80);
+    save();
+    broadcastMeta();
+  },
+  removeProject(ws, { id }) {
+    for (const a of db.agents.filter((x) => x.projectId === id)) {
+      runtimes.get(a.id)?.stop();
+      runtimes.delete(a.id);
+      deleteTranscript(a.id);
+    }
+    db.agents = db.agents.filter((a) => a.projectId !== id);
+    db.projects = db.projects.filter((p) => p.id !== id);
+    deleteHistory(id);
+    deleteChannel(id);
+    save();
+    broadcastMeta();
+  },
+
+  async createAgent(ws, { projectId, worktree, resumeSessionId, title, engine }) {
+    const project = db.projects.find((p) => p.id === projectId);
+    if (!project) return;
+    const extra = {};
+    if (engine === 'codex') {
+      if (!codexStatus().available) return send(ws, { t: 'error', message: 'Codex no está instalado en esta máquina. Instálalo e inicia sesión con: codex login' });
+      extra.engine = 'codex';
+      resumeSessionId = null;
+    }
+    if (engine === 'antigravity') {
+      if (!agyStatus().available) return send(ws, { t: 'error', message: 'Antigravity CLI no está instalado en esta máquina. Instálalo desde antigravity.google e inicia sesión corriendo: agy' });
+      extra.engine = 'antigravity';
+      resumeSessionId = null;
+    }
+    if (title) Object.assign(extra, { title: String(title).slice(0, 80), titled: true, titleLocked: true });
+    if (worktree) {
+      const made = await addWorktree(project);
+      if (made.error) return send(ws, { t: 'error', message: made.error });
+      Object.assign(extra, made);
+    }
+    purgeUnused(project.id);
+    const agent = newAgent(project, extra);
+    if (resumeSessionId) {
+      agent.sessionId = String(resumeSessionId);
+      try {
+        const items = await importSession(agent.id, agent.sessionId, project.path);
+        const first = items.find((i) => i.kind === 'user');
+        if (first && !title) Object.assign(agent, { title: first.text.replace(/\s+/g, ' ').slice(0, 52), titled: true });
+      } catch (err) {
+        send(ws, { t: 'error', message: `No se pudo leer la sesión: ${err.message}` });
+      }
+    }
+    save();
+    broadcastMeta();
+    send(ws, { t: 'created', kind: 'agent', id: agent.id });
+  },
+  renameAgent(ws, { agentId, title }) {
+    const rt = runtime(agentId);
+    if (!rt || !title) return;
+    // A name the person chose stays: the agent's own naming no longer applies.
+    Object.assign(rt.agent, { title: String(title).slice(0, 80), titled: true, titleLocked: true });
+    rt.changed();
+  },
+  /** The person writes on a project's channel: every agent sees it at the start of its next turn. */
+  channelPost(ws, { projectId, text }) {
+    if (db.projects.some((p) => p.id === projectId)) postToChannel(projectId, null, text);
+  },
+  /** The person takes back what an agent holds, for example when it was left behind. */
+  channelRelease(ws, { projectId, agentId }) {
+    if (db.projects.some((p) => p.id === projectId)) release(projectId, String(agentId), { by: 'the user' });
+  },
+  archiveAgent(ws, { agentId, archived }) {
+    const rt = runtime(agentId);
+    if (!rt) return;
+    if (archived) {
+      if (rt.running) return send(ws, { t: 'error', message: 'Interrumpe al agente antes de archivarlo' });
+      rt.stop();
+      rt.agent.unseen = false;
+      // An archived agent is not working on anything.
+      release(rt.agent.projectId, agentId, { by: 'the user' });
+    }
+    rt.agent.archived = !!archived;
+    save();
+    broadcastMeta();
+    if (!archived) send(ws, { t: 'created', kind: 'agent', id: agentId });
+  },
+  async deleteAgent(ws, { agentId }) {
+    const agent = db.agents.find((a) => a.id === agentId);
+    if (!agent) return;
+    runtimes.get(agentId)?.stop();
+    runtimes.delete(agentId);
+    const kept = await removeWorktree(agent);
+    if (kept) send(ws, { t: 'error', message: kept });
+    db.agents = db.agents.filter((a) => a.id !== agentId);
+    deleteTranscript(agentId);
+    forgetAgent(agent.projectId, agentId);
+    save();
+    broadcastMeta();
+  },
+  async listSessions(ws, { projectId }) {
+    const project = db.projects.find((p) => p.id === projectId);
+    if (!project) return;
+    try {
+      const known = new Set(db.agents.map((a) => a.sessionId).filter(Boolean));
+      const sessions = (await sessionsFor(project.path)).filter((s) => !known.has(s.sessionId));
+      send(ws, { t: 'sessions', projectId, sessions });
+    } catch (err) {
+      send(ws, { t: 'sessions', projectId, sessions: [], error: err.message });
+    }
+  },
+  refreshGit() {
+    refreshAllGit();
+  },
+};
+
+// ---- what MCP may do -----------------------------------------------------------
+// The whole surface other agents get. It can look, start an agent and write to
+// one. It has no way to resolve a permission, answer a question or change a
+// permission mode. Claude Code agents it starts always ask before acting; Codex
+// agents cannot ask, so they start confined to the project folder.
+
+const mcpAgent = (snap) => {
+  const project = db.projects.find((p) => p.id === snap.projectId);
+  return {
+    id: snap.id,
+    title: snap.title,
+    project_id: snap.projectId,
+    project: project?.name || '',
+    engine: snap.engine || 'claude',
+    status: snap.status,
+    doing: snap.activity || '',
+    waiting_on: snap.pending.length,
+    summary: snap.summary || '',
+    updated_at: new Date(snap.updatedAt).toISOString(),
+  };
+};
+
+const liveAgent = (agentId) => {
+  const agent = db.agents.find((a) => a.id === agentId && !a.archived);
+  if (!agent) throw new Error(`There is no agent "${agentId}". Use list_agents.`);
+  return runtime(agent.id);
+};
+
+const mcpSurface = {
+  projects: () => db.projects.map((p) => ({ id: p.id, name: p.name, path: p.path, workspace: db.workspaces.find((w) => w.id === p.workspaceId)?.name || '', branch: p.git?.branch || '', uncommitted_files: p.git?.dirty ?? null })),
+  agents: (projectId) => publicAgents().filter((a) => !a.archived && (!projectId || a.projectId === projectId)).map(mcpAgent),
+  // Claude Code only, and always asking: a Codex agent acts without asking, so one started from here would let a message from outside change files with nobody approving it.
+  start(projectId, instruction, title, via = 'mcp') {
+    const project = db.projects.find((p) => p.id === projectId);
+    if (!project) throw new Error(`There is no project "${projectId}". Use list_projects.`);
+    purgeUnused(project.id);
+    const agent = newAgent(project, { permissionMode: 'default', via: 'mcp', ...(title ? { title, titled: true } : {}) });
+    broadcastMeta();
+    runtime(agent.id).send(instruction, [], { via });
+    return { agent_id: agent.id, project: project.name, engine: 'claude', status: 'thinking', note: 'Started. It asks a person for permission in Puente before editing files or running commands. Read its progress with get_agent.' };
+  },
+  send(agentId, message, via = 'mcp') {
+    const rt = liveAgent(agentId);
+    // While a person has something to decide, nothing else gets in line: a queued "go ahead" would be read by the agent right after a rejection and make it ask again.
+    if (rt.pending.size) throw new Error('This agent is waiting for a person to approve or answer something in Puente. It takes no messages until that is settled there.');
+    rt.send(message, [], { via });
+    return { agent_id: agentId, status: rt.status(), note: 'Sent.' };
+  },
+  detail(agentId) {
+    const rt = liveAgent(agentId);
+    const items = rt.loadItems();
+    const last = (kind) => [...items].reverse().find((i) => i.kind === kind);
+    const result = last('result');
+    return {
+      ...mcpAgent(rt.snapshot()),
+      error: rt.agent.error || '',
+      last_instruction: clipText(last('user')?.text, 2000),
+      last_answer: clipText(last('assistant')?.text, 8000),
+      last_turn_finished_at: result ? new Date(result.ts).toISOString() : null,
+      pending: [...rt.pending.values()].map((p) => ({ kind: p.req.toolName === 'AskUserQuestion' ? 'question' : p.req.toolName === 'ExitPlanMode' ? 'plan_approval' : 'permission', what: describeRequest(p.req) })),
+      note: rt.pending.size ? 'Pending items can only be answered in Puente, by a person.' : '',
+    };
+  },
+};
+
+// ---- what the glasses may do ----------------------------------------------------
+// One agent answers everything said to the glasses. It is a Claude Code agent
+// that asks before acting, and nothing asked from the glasses can approve it.
+
+const glassesSurface = {
+  agent(saved) {
+    let agent = db.agents.find((a) => a.id === saved.agentId && !a.archived);
+    if (!agent) {
+      const project = db.projects.find((p) => p.id === saved.projectId) || db.projects[0];
+      if (!project) throw new Error('Puente no tiene ningún proyecto donde poner al agente de los lentes.');
+      agent = newAgent(project, { title: 'Lentes', titled: true, titleLocked: true, model: saved.model || 'haiku', effort: null, permissionMode: 'default', via: 'glasses' });
+      broadcastMeta();
+    }
+    return runtime(agent.id);
+  },
+  describe: (req) => describeRequest(req),
+};
+
+// ---- every machine's agents in one list -----------------------------------------
+// Each machine runs its own Puente and keeps its own agents. To show them
+// together, a Puente asks the others on the tailnet for theirs. Only a summary
+// travels: the conversation, the approvals and everything else stay on the
+// machine that runs the agent, which is opened in a frame to work with it.
+
+/** This machine's agents, as much as a list needs. */
+function fleetHere() {
+  const agents = publicAgents()
+    .filter((a) => !a.archived && (a.sessionId || a.running || a.pending.length))
+    .sort((x, y) => (y.updatedAt || 0) - (x.updatedAt || 0))
+    .slice(0, 120)
+    .map((a) => {
+      const project = db.projects.find((p) => p.id === a.projectId);
+      return {
+        id: a.id,
+        title: a.title,
+        projectId: a.projectId,
+        project: project?.name || '',
+        workspace: db.workspaces.find((w) => w.id === project?.workspaceId)?.name || '',
+        engine: a.engine || 'claude',
+        status: a.status,
+        activity: a.activity || '',
+        waitingOn: a.pending.length ? describeRequest(a.pending.at(-1)) : '',
+        summary: a.summary || '',
+        error: a.error || '',
+        usd: spentUsd(a),
+        avatar: a.avatar,
+        parentId: a.parentId || null,
+        activeAt: a.activeAt || 0,
+        updatedAt: a.updatedAt || 0,
+      };
+    });
+  return { host: { name: machine.split('.')[0], system: process.platform }, agents };
+}
+
+let fleetCache = { at: 0, value: null, pending: null };
+/** This machine's agents and those of the person's other computers that have a Puente answering. */
+function fleetEverywhere() {
+  if (fleetCache.value && Date.now() - fleetCache.at < 4000) return Promise.resolve(fleetCache.value);
+  fleetCache.pending ??= (async () => {
+    const { hosts } = await tailnetHosts(PORT).catch(() => ({ hosts: [] }));
+    const others = await Promise.all(
+      hosts
+        .filter((h) => !h.self && h.url)
+        .map(async (h) => {
+          try {
+            const r = await fetch(`${h.url}/api/fleet`, { signal: AbortSignal.timeout(4000), redirect: 'error' });
+            const body = r.ok ? await r.json() : null;
+            // A Puente from before this existed answers with its page, not with a list.
+            if (!Array.isArray(body?.agents)) return { ...h, agents: [], note: 'old' };
+            return { ...h, agents: body.agents.slice(0, 120) };
+          } catch {
+            return { ...h, agents: [], note: 'silent' };
+          }
+        }),
+    );
+    const value = { here: fleetHere().host.name, hosts: others };
+    fleetCache = { at: Date.now(), value, pending: null };
+    return value;
+  })().catch((err) => {
+    fleetCache.pending = null;
+    throw err;
+  });
+  return fleetCache.pending;
+}
+
+const clipText = (s, n) => (typeof s === 'string' ? (s.length > n ? s.slice(0, n) + '…' : s) : '');
+
+// ---- http ----------------------------------------------------------------------
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+
+const json = (res, code, body) => {
+  res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+};
+
+async function listDirs(dir) {
+  dir = path.resolve(dir || os.homedir());
+  const entries = await fsp.readdir(dir, { withFileTypes: true });
+  const dirs = [];
+  let isGit = false;
+  for (const e of entries) {
+    if (e.name === '.git') isGit = true;
+    if (e.name.startsWith('.')) continue;
+    let isDir = e.isDirectory();
+    if (e.isSymbolicLink()) isDir = await fsp.stat(path.join(dir, e.name)).then((s) => s.isDirectory(), () => false);
+    if (isDir) dirs.push(e.name);
+  }
+  dirs.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  const withGit = await Promise.all(dirs.slice(0, 400).map(async (name) => ({ name, git: await fsp.access(path.join(dir, name, '.git')).then(() => true, () => false) })));
+  const parent = path.dirname(dir);
+  return { path: dir, parent: parent === dir ? null : parent, isGit, dirs: withGit, home: os.homedir() };
+}
+
+function sameOrigin(req) {
+  try {
+    return hostAllowed(new URL(req.headers.origin).host);
+  } catch {
+    return false;
+  }
+}
+
+function readBody(req, limit = 1 << 20) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) reject(new Error('Cuerpo demasiado grande'));
+      else chunks.push(c);
+    });
+    req.on('end', () => {
+      try {
+        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {});
+      } catch {
+        reject(new Error('JSON inválido'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function dirFor({ agentId, projectId }) {
+  const agent = agentId && db.agents.find((a) => a.id === agentId);
+  const project = db.projects.find((p) => p.id === (agent?.projectId || projectId));
+  return agent?.cwd || project?.path || null;
+}
+
+/** JSON endpoints. Returns true when the request was answered. */
+async function api(req, res, url) {
+  const route = `${req.method} ${url.pathname}`;
+  if (route === 'GET /api/subscriptions') {
+    const { changed, ...status } = await subscriptionStatus();
+    if (changed) broadcastMeta();
+    return json(res, 200, status), true;
+  }
+  if (route === 'GET /api/remote') return json(res, 200, { ...(await remoteStatus(PORT)), port: PORT }), true;
+  if (route === 'POST /api/remote') {
+    const body = await readBody(req);
+    return json(res, 200, { ...(await setRemote(PORT, !!body.on)), port: PORT }), true;
+  }
+  if (route === 'GET /api/fleet') return json(res, 200, fleetHere()), true;
+  if (route === 'GET /api/fleet/others') return json(res, 200, await fleetEverywhere()), true;
+  if (route === 'GET /api/hosts') return json(res, 200, await tailnetHosts(PORT, url.searchParams.has('fresh'))), true;
+  if (route === 'GET /api/changes') {
+    const dir = dirFor({ agentId: url.searchParams.get('agentId'), projectId: url.searchParams.get('projectId') });
+    if (!dir) return json(res, 404, { error: 'No existe ese proyecto' }), true;
+    return json(res, 200, await changes(dir)), true;
+  }
+  if (route === 'GET /api/history') {
+    const project = db.projects.find((p) => p.id === url.searchParams.get('projectId'));
+    if (!project) return json(res, 404, { error: 'No existe ese proyecto' }), true;
+    const byId = new Map(db.agents.filter((a) => a.sessionId).map((a) => [a.sessionId, a]));
+    const sessions = (await sessionsFor(project.path).catch(() => [])).map((s) => {
+      const a = byId.get(s.sessionId);
+      return { ...s, agentId: a?.id || null, archived: !!a?.archived, title: a?.title || s.title };
+    });
+    return json(res, 200, { entries: await readHistory(project.id), sessions, logToRepo: !!project.logToRepo, repoFile: REPO_LOG }), true;
+  }
+  if (route === 'GET /api/usage') return json(res, 200, readUsage()), true;
+  if (route === 'GET /api/machine') return json(res, 200, { ...(await machineStatus()), desktop: EMBEDDED }), true;
+  if (route === 'GET /api/machine/processes') return json(res, 200, { processes: await topProcesses() }), true;
+  if (route === 'POST /api/machine/power') {
+    const body = await readBody(req);
+    const error = await power(String(body.action || ''), body.confirm);
+    return json(res, error ? 400 : 200, error ? { error } : { ok: true }), true;
+  }
+  if (route === 'GET /api/machine/update') {
+    const agentsRunning = [...runtimes.values()].filter((rt) => rt.running).length;
+    return json(res, 200, await updateStatus({ embedded: EMBEDDED, check: url.searchParams.has('check'), agentsRunning })), true;
+  }
+  if (route === 'POST /api/machine/update') {
+    const body = await readBody(req);
+    const error = startUpdate({ embedded: EMBEDDED, confirm: body.confirm, only: body.only === 'restart' ? 'restart' : '', port: PORT, shutdown });
+    return json(res, error ? 400 : 200, error ? { error } : { ok: true }), true;
+  }
+  if (route === 'GET /api/files') {
+    try {
+      return json(res, 200, await listFiles(url.searchParams.get('path') || '')), true;
+    } catch (err) {
+      return json(res, 400, { error: listError(err) }), true;
+    }
+  }
+  if (route === 'GET /api/files/download') {
+    if (!(await sendFile(res, url.searchParams.get('path')))) json(res, 404, { error: 'Ese archivo ya no existe' });
+    return true;
+  }
+  if (route === 'POST /api/files/upload') {
+    // The body is the file itself and goes straight to disk.
+    const made = await receiveFile(req, url.searchParams.get('dir'), url.searchParams.get('name'));
+    return json(res, made.error ? 400 : 200, made), true;
+  }
+  if (route === 'POST /api/files/mkdir') {
+    const body = await readBody(req);
+    const made = await makeFolder(body.dir, body.name);
+    return json(res, made.error ? 400 : 200, made), true;
+  }
+  if (route === 'GET /api/mcp') return json(res, 200, { ...mcpConfig(), url: `http://127.0.0.1:${PORT}/mcp`, activity: mcpActivity() }), true;
+  if (route === 'POST /api/mcp') {
+    mcpEnable(!!(await readBody(req)).enabled);
+    return json(res, 200, { ok: true }), true;
+  }
+  if (route === 'POST /api/mcp/rotate') {
+    mcpRotate();
+    return json(res, 200, { ok: true }), true;
+  }
+  // Agents that are not Claude Code: Hermes and Grok Bot.
+  if (route === 'GET /api/external') return json(res, 200, { hermes: await hermesStatus(), grok: await grokStatus() }), true;
+  if (route === 'GET /api/external/hermes/gateway') return json(res, 200, { text: await hermesGatewayText() }), true;
+  if (route === 'POST /api/external/hermes/gateway') {
+    const made = await hermesGateway(String((await readBody(req)).action || ''));
+    return json(res, made.error ? 400 : 200, made), true;
+  }
+  if (route === 'GET /api/external/hermes/logs') {
+    const made = await hermesLogs(url.searchParams.get('lines'));
+    return json(res, made.error ? 400 : 200, made), true;
+  }
+  if (route === 'GET /api/external/hermes/chat') return json(res, 200, hermesChat()), true;
+  if (route === 'POST /api/external/hermes/chat') {
+    // Room for a few images: the page shrinks each one before sending.
+    const body = await readBody(req, 10 << 20);
+    await hermesSay(body.text, saveImages(Array.isArray(body.images) ? body.images.slice(0, 4) : []), res);
+    return true;
+  }
+  if (route === 'POST /api/external/hermes/reset') {
+    hermesReset();
+    return json(res, 200, { ok: true }), true;
+  }
+  if (route === 'POST /api/external/grok/config') {
+    const error = grokConfig(await readBody(req));
+    return json(res, error ? 400 : 200, error ? { error } : { ok: true }), true;
+  }
+  if (route === 'POST /api/external/grok/open') {
+    const error = await grokOpen((await readBody(req)).text);
+    return json(res, error ? 400 : 200, error ? { error } : { ok: true }), true;
+  }
+  if (route === 'GET /api/screen') return json(res, 200, await screenStatus()), true;
+  if (route === 'POST /api/screen/password') {
+    const body = await readBody(req);
+    savePassword(body.password);
+    return json(res, 200, { ok: true }), true;
+  }
+  if (route === 'GET /api/push/key') return json(res, 200, { key: pushKey() }), true;
+  if (route === 'POST /api/push/subscribe') {
+    const body = await readBody(req);
+    const error = subscribe(body.subscription, req.headers['user-agent'] || '');
+    if (error) pushLog(`suscripción rechazada · ${req.headers['user-agent'] || ''}`);
+    if (error) return json(res, 400, { error }), true;
+    if (!body.welcome) return json(res, 200, { ok: true }), true;
+    // A first notification right away shows the device that it works.
+    const sent = await notify({ title: 'Avisos activados', body: 'Aquí te llegará cuando un agente te necesite o termine.', tag: 'puente', url: '/' }, new Set(), body.subscription.endpoint);
+    return json(res, 200, { ok: true, sent }), true;
+  }
+  if (route === 'POST /api/push/report') {
+    // A device that could not turn notifications on says where it got stuck.
+    const body = await readBody(req);
+    pushLog(`el dispositivo no pudo: ${body.step} · ${body.error} · ${req.headers['user-agent'] || ''}`);
+    return json(res, 200, { ok: true }), true;
+  }
+  if (route === 'POST /api/push/unsubscribe') {
+    const body = await readBody(req);
+    unsubscribe(String(body.endpoint || ''));
+    return json(res, 200, { ok: true }), true;
+  }
+  if (route === 'POST /api/project/new') {
+    // A project that does not exist yet: make its folder, start its repo and open a first agent in it.
+    const body = await readBody(req);
+    const name = String(body.name || '').trim();
+    if (!name || name.length > 80 || name.startsWith('.') || /[\\/:\0]/.test(name)) return json(res, 400, { error: 'Ese nombre no sirve para una carpeta' }), true;
+    const parent = path.resolve(String(body.parent || ''));
+    const parentStat = await fsp.stat(parent).catch(() => null);
+    if (!body.parent || !parentStat?.isDirectory()) return json(res, 400, { error: 'La carpeta donde se crearía no existe' }), true;
+    if (!db.workspaces.some((w) => w.id === body.workspaceId)) return json(res, 400, { error: 'Ese workspace ya no existe' }), true;
+    const dir = path.join(parent, name);
+    try {
+      await fsp.mkdir(dir);
+    } catch (err) {
+      const why = err.code === 'EEXIST' ? 'Ya existe una carpeta con ese nombre ahí' : err.code === 'EACCES' || err.code === 'EPERM' ? 'Sin permiso para crear carpetas ahí' : 'No se pudo crear la carpeta';
+      return json(res, 400, { error: why }), true;
+    }
+    let warning = '';
+    if (body.git && !(await git(dir, ['init', '-q'])).ok) warning = 'La carpeta se creó, pero git no pudo iniciar el repositorio';
+    const project = { id: uid(), workspaceId: body.workspaceId, name, path: dir, git: null };
+    db.projects.push(project);
+    const agent = newAgent(project);
+    broadcastMeta();
+    refreshGit(project);
+    return json(res, 200, { projectId: project.id, agentId: agent.id, path: dir, warning }), true;
+  }
+  if (route === 'GET /api/recents') {
+    return json(res, 200, { folders: await recentFolders(new Set(db.projects.map((p) => p.path))) }), true;
+  }
+  if (route === 'GET /api/find') {
+    return json(res, 200, await findFolders(url.searchParams.get('q'), new Set(db.projects.map((p) => p.path)))), true;
+  }
+  if (route === 'POST /api/open') {
+    const body = await readBody(req);
+    const dir = dirFor(body);
+    if (!dir) return json(res, 404, { error: 'No existe ese proyecto' }), true;
+    const error = await openOnHost(dir, body.target);
+    return json(res, error ? 400 : 200, error ? { error } : { ok: true }), true;
+  }
+  if (req.method === 'GET' && url.pathname.startsWith('/api/upload/')) {
+    const file = uploadPath(url.pathname.slice('/api/upload/'.length));
+    const stat = file && (await fsp.stat(file).catch(() => null));
+    if (!stat) return json(res, 404, { error: 'No existe' }), true;
+    const image = MIME[path.extname(file)]?.startsWith('image/') && !path.basename(file).includes('-');
+    // Only the images Puente made itself are shown. Anything a person attached is handed over as a download: a page or a drawing with script, opened here, would act as Puente.
+    const head = image
+      ? { 'content-type': MIME[path.extname(file)] }
+      : { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file).replace(/^[a-z0-9]+-/, ''))}`, 'x-content-type-options': 'nosniff' };
+    res.writeHead(200, { ...head, 'cache-control': 'private, max-age=31536000, immutable' });
+    fs.createReadStream(file).pipe(res);
+    return true;
+  }
+  return false;
+}
+
+const server = http.createServer(async (req, res) => {
+  if (!hostAllowed(req.headers.host)) {
+    res.writeHead(403, { 'content-type': 'text/plain' });
+    return res.end('Host not allowed. Add it to PUENTE_ALLOWED_HOSTS.');
+  }
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname.startsWith('/bridge/')) {
+    // Only the Codex processes this server started know the token, and only from this machine.
+    if (req.headers.origin) return json(res, 403, { error: 'origin' });
+    const agent = db.agents.find((a) => a.id === url.pathname.slice('/bridge/'.length) && a.engine === 'codex');
+    return handleBridge(req, res, agent ? runtime(agent.id) : null).catch((err) => {
+      console.error('[bridge]', err);
+      if (!res.headersSent) json(res, 500, { error: 'Algo falló en el servidor' });
+    });
+  }
+  if (url.pathname === '/mcp') {
+    // Other programs, not browsers: their own Bearer token instead of the cookie. A web page has no business here.
+    if (req.headers.origin && !sameOrigin(req)) return json(res, 403, { error: 'origin' });
+    return handleMcp(req, res, mcpSurface).catch((err) => {
+      console.error('[mcp]', err);
+      if (!res.headersSent) json(res, 500, { error: 'Algo falló en el servidor' });
+    });
+  }
+  if (url.pathname === GLASSES_PATH || url.pathname === GLASSES_MODELS) {
+    // The Even app, not a browser: its own Bearer token, as with MCP.
+    if (req.headers.origin) return json(res, 403, { error: 'origin' });
+    return handleGlasses(req, res, glassesSurface).catch((err) => {
+      console.error('[glasses]', err);
+      if (!res.headersSent) json(res, 500, { error: 'Algo falló en el servidor' });
+    });
+  }
+  if (TOKEN && url.searchParams.get('token')) {
+    const given = url.searchParams.get('token');
+    if (sameToken(given)) {
+      res.writeHead(302, { 'set-cookie': `puente_token=${encodeURIComponent(given)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, location: '/' });
+      return res.end();
+    }
+  }
+  if (!tokenOk(req)) {
+    res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+    return res.end('Falta el token de acceso. Abre /?token=TU_TOKEN una vez en este dispositivo.');
+  }
+  if (url.pathname === '/api/health') return json(res, 200, { ok: true, app: 'puente' });
+  if (url.pathname.startsWith('/api/') && req.method !== 'GET' && !sameOrigin(req)) return json(res, 403, { error: 'origin' });
+  try {
+    const handled = await api(req, res, url);
+    if (handled) return;
+  } catch (err) {
+    console.error('[api]', url.pathname, err);
+    return json(res, 500, { error: err?.message || 'Algo falló en el servidor' });
+  }
+  if (url.pathname === '/api/fs') {
+    try {
+      return json(res, 200, await listDirs(url.searchParams.get('path') || ''));
+    } catch (err) {
+      return json(res, 400, { error: err.code === 'EACCES' ? 'Sin permiso para leer esa carpeta' : 'No se pudo abrir esa carpeta' });
+    }
+  }
+  if (req.method !== 'GET') return json(res, 405, { error: 'method' });
+  // Static files, falling back to the app shell.
+  let file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname)));
+  if (!file.startsWith(DIST)) file = path.join(DIST, 'index.html');
+  let stat = await fsp.stat(file).catch(() => null);
+  if (!stat || stat.isDirectory()) {
+    file = path.join(DIST, 'index.html');
+    stat = await fsp.stat(file).catch(() => null);
+  }
+  if (!stat) {
+    res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
+    return res.end('La interfaz no está compilada. Ejecuta: npm run build');
+  }
+  const ext = path.extname(file);
+  res.writeHead(200, {
+    'content-type': MIME[ext] || 'application/octet-stream',
+    'cache-control': file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
+    ...(ext === '.html' ? { 'content-security-policy': frameAncestors() } : {}),
+  });
+  fs.createReadStream(file).pipe(res);
+});
+
+frameAncestors(); // learn the tailnet's name before the first page is asked for
+
+// Uploads can take longer than Node's default limit for receiving one request.
+server.requestTimeout = 0;
+
+const screens = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
+
+server.on('upgrade', (req, socket, head) => {
+  const origin = req.headers.origin;
+  let originOk = false;
+  try {
+    originOk = !!origin && hostAllowed(new URL(origin).host);
+  } catch {
+    originOk = false;
+  }
+  const toScreen = req.url.startsWith('/vnc');
+  if ((!req.url.startsWith('/ws') && !toScreen) || !hostAllowed(req.headers.host) || !originOk || !tokenOk(req)) {
+    socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+    return socket.destroy();
+  }
+  // The screen has its own socket: raw VNC bytes, not Puente's messages.
+  if (toScreen) return screens.handleUpgrade(req, socket, head, (ws) => bridge(ws));
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+});
+
+wss.on('connection', (ws, req) => {
+  ws.agent = req.headers['user-agent'] || '';
+  if (/iPhone|iPad|Android|Mobile/.test(ws.agent)) pushLog(`se conectó un teléfono o tableta · ${ws.agent}`);
+  clients.add(ws);
+  ws.sub = null;
+  ws.alive = true;
+  ws.on('pong', () => (ws.alive = true));
+  send(ws, { t: 'hello', ...meta(), channels: channelViews(db.projects.map((p) => p.id)) });
+  ws.on('message', async (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    const fn = handlers[msg.t];
+    if (!fn) return;
+    try {
+      await fn(ws, msg);
+    } catch (err) {
+      console.error(`[ws] ${msg.t} failed`, err);
+      send(ws, { t: 'error', message: err?.message || 'Algo falló en el servidor' });
+    }
+  });
+  ws.on('close', () => {
+    clients.delete(ws);
+    for (const [id, fn] of ws.terms || []) detachTerminal(id, fn);
+  });
+});
+
+setInterval(() => {
+  for (const ws of clients) {
+    if (!ws.alive) {
+      ws.terminate();
+      continue;
+    }
+    ws.alive = false;
+    ws.ping();
+  }
+  const now = Date.now();
+  for (const rt of runtimes.values()) rt.reapIfIdle(now);
+}, 30_000);
+
+setInterval(() => clients.size && refreshAllGit(), 60_000);
+
+
+/** Stop every agent process and write state to disk. */
+export function shutdown() {
+  for (const rt of runtimes.values()) rt.stop();
+  killAllTerminals();
+  flush();
+  server.close();
+}
+
+if (!EMBEDDED) {
+  const exit = () => {
+    shutdown();
+    process.exit(0);
+  };
+  process.on('SIGINT', exit);
+  process.on('SIGTERM', exit);
+}
+
+/** Resolves with the port once the server is listening. */
+export const ready = new Promise((resolve, reject) => {
+  server.once('error', (err) => {
+    if (EMBEDDED) return reject(err);
+    console.error(err.code === 'EADDRINUSE' ? `El puerto ${PORT} ya está en uso. ¿Puente ya está abierto?` : err);
+    process.exit(1);
+  });
+  server.listen(PORT, HOST, () => {
+    refreshAllGit();
+    console.log(`Puente en http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+    if (HOST !== '127.0.0.1' && !TOKEN) console.log('Aviso: escuchando fuera de localhost sin PUENTE_TOKEN.');
+    resolve(PORT);
+  });
+});
+
+export const agentCounts = () => {
+  const counts = { working: 0, attention: 0 };
+  for (const a of publicAgents()) {
+    if (a.status === 'thinking' || a.status === 'working') counts.working++;
+    else if (a.status !== 'idle') counts.attention++;
+  }
+  return counts;
+};

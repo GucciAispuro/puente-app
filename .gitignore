@@ -1,0 +1,14 @@
+node_modules
+dist
+/release/
+.dev-home
+.DS_Store
+node_modules.nosync
+.env
+.env.*
+!.env.example
+.puente/
+*.pem
+*.key
+*.p12
+*.pfx

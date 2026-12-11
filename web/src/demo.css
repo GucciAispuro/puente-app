@@ -1,0 +1,139 @@
+/* Welcome illustration. The page is the ground: no plate behind the window,
+   which is pinned top and sides and runs off the bottom of the stage. */
+
+.pd .ss-stage {
+  overflow: hidden;
+  background: transparent;
+  --ss-font: var(--sans);
+}
+
+.pd .ss-stage[data-theme='dark'] {
+  --ss-surface: #19191b;
+  --ss-chrome: #1d1d1f;
+  --ss-text-strong: #ededed;
+  --ss-text: #a1a1a6;
+}
+
+.pd-win {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  width: 592px;
+  height: 460px;
+}
+
+.pd-body {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100%;
+  padding: 0 20px 64px;
+  background: var(--ss-surface);
+}
+
+.pd-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  margin: 0 -20px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--ss-line);
+}
+
+.pd-id {
+  flex: 1;
+  display: grid;
+  gap: 6px;
+}
+
+.pd-title {
+  color: var(--ss-text-strong);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pd-thread {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 12px;
+  min-height: 0;
+  padding: 0 0 16px;
+  overflow: hidden;
+}
+
+.pd-past {
+  display: grid;
+  gap: 8px;
+}
+
+.pd-q {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pd-q .ss-text {
+  max-width: 76%;
+  white-space: normal;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--ss-ink-2);
+  color: var(--ss-text-strong);
+  font-size: 13px;
+}
+
+.pd-tools {
+  display: grid;
+}
+
+.pd-tool {
+  height: 28px;
+  font-size: 12px;
+  color: var(--ss-text);
+}
+
+.pd-tool .ss-row__lead {
+  color: var(--ss-icon);
+}
+
+.pd-tool-name {
+  color: var(--ss-text-strong);
+  margin-right: 8px;
+}
+
+.pd-tool-target {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ss-text);
+}
+
+.pd-a {
+  display: grid;
+  gap: 8px;
+}
+
+.pd-stream {
+  color: var(--ss-text-strong);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.pd-end {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ss-text);
+  opacity: 0;
+  translate: 0 4px;
+  transition: opacity 0.35s ease, translate 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pd-end[data-on] {
+  opacity: 1;
+  translate: 0 0;
+}
+
+.pd .ss-stage[data-layout='compact'] .pd-win {
+  left: 16px;
+  width: 326px;
+  height: 520px;
+}
