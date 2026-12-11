@@ -28,7 +28,7 @@ import { machineStatus, topProcesses, power } from './machine.mjs';
 import { updateStatus, startUpdate } from './update.mjs';
 import { terminalSupport, listTerminals, openTerminal, attachTerminal, detachTerminal, writeTerminal, resizeTerminal, killTerminal, killAllTerminals } from './terminal.mjs';
 import { listFiles, listError, sendFile, receiveFile, makeFolder } from './files.mjs';
-import { screenStatus, savePassword, bridge } from './screen.mjs';
+import { screenStatus, savePassword, savedPassword, bridge } from './screen.mjs';
 import { handleMcp, mcpConfig, mcpEnable, mcpRotate, mcpActivity } from './mcp.mjs';
 import { handleGlasses, glassesTools, GLASSES_FREE, GLASSES_PATH, GLASSES_MODELS, GLASSES_NOTE } from './glasses.mjs';
 import { hermesStatus, hermesGatewayText, hermesGateway, hermesLogs, hermesChat, hermesReset, hermesSay, grokStatus, grokConfig, grokOpen } from './external.mjs';
@@ -1225,6 +1225,7 @@ async function api(req, res, url) {
     return json(res, error ? 400 : 200, error ? { error } : { ok: true }), true;
   }
   if (route === 'GET /api/screen') return json(res, 200, await screenStatus()), true;
+  if (route === 'POST /api/screen/credentials') return json(res, 200, { password: savedPassword() }), true;
   if (route === 'POST /api/screen/password') {
     const body = await readBody(req);
     savePassword(body.password);

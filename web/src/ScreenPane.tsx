@@ -7,7 +7,7 @@ import { api, useStore } from './store';
 import { ImageGeneration } from 'img-fx';
 import { Waiting } from './ui';
 
-type Info = { available: boolean; port: number; platform: string; password: string | null };
+type Info = { available: boolean; port: number; platform: string; saved: boolean };
 type Phase = 'idle' | 'connecting' | 'on';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
@@ -49,7 +49,13 @@ export default function ScreenPane() {
   // A stored password that the server refuses must not be offered again.
   const usedSaved = useRef(false);
 
-  const check = () => api<Info>('/api/screen').then(setInfo, () => setInfo({ available: false, port: 5900, platform: '', password: null }));
+  const check = () => api<Info>('/api/screen').then(setInfo, () => setInfo({ available: false, port: 5900, platform: '', saved: false }));
+
+  // The saved password is asked for only now, and lives no longer than this connection attempt.
+  const start = async () => {
+    const password = info?.saved ? await api<{ password: string | null }>('/api/screen/credentials', {}).then((r) => r.password, () => null) : null;
+    connect(password);
+  };
 
   useEffect(() => {
     check();
@@ -173,7 +179,7 @@ export default function ScreenPane() {
           ) : info.available ? (
             <>
               <p>Ves la pantalla de esta máquina tal como está, con la misma sesión abierta, y la manejas con tu mouse y tu teclado. Desconectarte no la bloquea.</p>
-              <button className="btn btn-primary" onClick={() => connect(info.password)}>
+              <button className="btn btn-primary" onClick={start}>
                 <MonitorUp {...ICON} />
                 <span>Ver la pantalla</span>
               </button>
