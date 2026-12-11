@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Consola web para manejar agentes de Claude Code en tu máquina, pensada para tu tailnet.",
+  "description": "Self-hosted web console for Claude Code, Codex and Antigravity coding agents, reachable from your tailnet.",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "vite build",
