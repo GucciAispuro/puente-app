@@ -10,6 +10,7 @@
     "build": "vite build",
     "start": "node server/index.mjs",
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/test-origin.mjs",
     "app": "vite build && electron .",
     "dist": "vite build && electron-builder",
     "icons": "electron scripts/icons.mjs"

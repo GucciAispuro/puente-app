@@ -1064,12 +1064,30 @@ async function listDirs(dir) {
   return { path: dir, parent: parent === dir ? null : parent, isGit, dirs: withGit, home: os.homedir() };
 }
 
+const extraOrigins = (process.env.PUENTE_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim().toLowerCase().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+/**
+ * Only Puente's own page may change things: the Origin must be the very
+ * host and port the request was sent to (localhost:4517, the MagicDNS name
+ * Tailscale Serve answers on...), or one named in PUENTE_ALLOWED_ORIGINS.
+ * Another web app on localhost:3000 or another device's *.ts.net is foreign.
+ */
 function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin || origin === 'null') return false;
+  let parsed;
   try {
-    return hostAllowed(new URL(req.headers.origin).host);
+    parsed = new URL(origin);
   } catch {
     return false;
   }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  if (extraOrigins.includes(parsed.origin.toLowerCase())) return true;
+  const host = String(req.headers.host || '').toLowerCase();
+  return !!host && parsed.host.toLowerCase() === host && hostAllowed(host);
 }
 
 function readBody(req, limit = 1 << 20) {
@@ -1377,13 +1395,7 @@ const screens = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
 
 server.on('upgrade', (req, socket, head) => {
-  const origin = req.headers.origin;
-  let originOk = false;
-  try {
-    originOk = !!origin && hostAllowed(new URL(origin).host);
-  } catch {
-    originOk = false;
-  }
+  const originOk = sameOrigin(req);
   const toScreen = req.url.startsWith('/vnc');
   if ((!req.url.startsWith('/ws') && !toScreen) || !hostAllowed(req.headers.host) || !originOk || !tokenOk(req)) {
     socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
