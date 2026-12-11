@@ -1341,7 +1341,15 @@ const server = http.createServer(async (req, res) => {
   if (TOKEN && url.searchParams.get('token')) {
     const given = url.searchParams.get('token');
     if (sameToken(given)) {
-      res.writeHead(302, { 'set-cookie': `puente_token=${encodeURIComponent(given)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, location: '/' });
+      // Same page without the token, so it stays out of history, bookmarks and Referer headers.
+      url.searchParams.delete('token');
+      const clean = url.pathname.startsWith('/') && !url.pathname.startsWith('//') ? url.pathname + url.search : '/';
+      res.writeHead(302, {
+        'set-cookie': `puente_token=${encodeURIComponent(given)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
+        location: clean,
+        'cache-control': 'no-store',
+        'referrer-policy': 'no-referrer',
+      });
       return res.end();
     }
   }
@@ -1382,7 +1390,7 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(200, {
     'content-type': MIME[ext] || 'application/octet-stream',
     'cache-control': file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
-    ...(ext === '.html' ? { 'content-security-policy': frameAncestors() } : {}),
+    ...(ext === '.html' ? { 'content-security-policy': frameAncestors(), 'referrer-policy': 'same-origin' } : {}),
   });
   fs.createReadStream(file).pipe(res);
 });
