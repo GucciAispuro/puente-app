@@ -1,0 +1,21 @@
+/* The brand in the sidebar: the app icon as it is, and the name in Chakra Petch,
+   whose clipped corners echo the joints of the truss. Only weight 600, latin, is bundled. */
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/chakra-petch-600.woff2') format('woff2');
+}
+
+.brand .brand-icon {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+
+.brand .brand-name {
+  font-family: 'Chakra Petch', var(--sans);
+  font-size: 18px;
+  font-weight: 600;
+}

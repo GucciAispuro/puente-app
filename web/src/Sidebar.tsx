@@ -1,14 +1,17 @@
 // Navigation: workspace switcher, projects and their agents.
 import { useEffect } from 'react';
-import { Bell, BellOff, ChevronRight, Pin, PinOff, ChevronsUpDown, Code, FileDiff, FolderOpen, FolderPlus, GitBranch, Building2, ChartColumn, History, Laptop, LayoutGrid, MessagesSquare, MonitorCog, Moon, Plug, MoreHorizontal, Pencil, Plus, RadioTower, RefreshCw, Search, SquareTerminal, Sun, Trash2, ArrowRightLeft, GitFork, UserRound } from 'lucide-react';
+import { Bell, BellOff, ChevronRight, Pin, PinOff, ChevronsUpDown, Code, FileDiff, FolderOpen, FolderPlus, GitBranch, Building2, ChartColumn, History, Laptop, LayoutGrid, MessagesSquare, MonitorCog, Moon, Plug, MoreHorizontal, Pencil, Plus, RadioTower, RefreshCw, Search, SquareTerminal, Sun, Trash2, ArrowRightLeft, GitFork, UserRound, Volume2 } from 'lucide-react';
+import './brand.css';
 import { BotAvatar } from './BotAvatar';
+import { useMicroItems } from './micro';
 import { Menu, askConfirm, askText, type MenuItem } from './ui';
+import { LANGS, lang, setLang, t, tc } from './i18n';
 import { fmtCost, fmtCostBrief, fmtTokensBrief, ownUsd, planUse } from './format';
-import { api, cmd, framed, get, hostHint, isLocal, loadHosts, loadOthers, openExternal, openMachine, openOffice, openUsage, openModal, selectAgent, selectWorkspace, set, toast, toggleNotify, useStore, visitHost, type Agent, type Project, openBoard } from './store';
+import { api, cmd, framed, get, hostHint, isLocal, loadHosts, loadOthers, openExternal, openMachine, openOffice, openUsage, openModal, selectAgent, selectWorkspace, set, toast, toggleNotify, useStore, visitHost, type Agent, type Project, openBoard, isDesktopApp, MAC_SOUNDS, playSound } from './store';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
 
-const SHORT: Record<string, string> = { thinking: 'trabajando', working: 'trabajando', waiting: 'te necesita', blocked: 'se detuvo', done: 'listo' };
+const SHORT: Record<string, string> = { thinking: t('working'), working: t('working'), waiting: t('needs you'), blocked: tc('agent', 'stopped'), done: t('done') };
 
 const openOnHost = (projectId: string, target: 'editor' | 'folder' | 'terminal') => api('/api/open', { projectId, target }).catch((e) => toast(e.message));
 
@@ -27,21 +30,39 @@ export function Sidebar() {
   const limits = useStore((s) => s.limits);
   const theme = useStore((s) => s.theme);
   const notify = useStore((s) => s.notify);
+  const doneSound = useStore((s) => s.doneSound);
+  const soundItems: MenuItem[] = [
+    { heading: t('Sound when an agent finishes') },
+    { label: t('The macOS sound'), hint: t('The one notifications use'), selected: doneSound === 'mac', keepOpen: true, onSelect: () => set({ doneSound: 'mac' }) },
+    { label: t('No sound'), selected: doneSound === 'none', keepOpen: true, onSelect: () => set({ doneSound: 'none' }) },
+    'divider',
+    ...MAC_SOUNDS.map((name): MenuItem => ({
+      label: name,
+      selected: doneSound === name,
+      keepOpen: true,
+      onSelect: () => {
+        set({ doneSound: name });
+        playSound(name);
+      },
+    })),
+  ];
+  // Each language under its own name: someone who cannot read the current one still finds theirs.
+  const langItems: MenuItem[] = [{ heading: t('Language') }, ...LANGS.map((l): MenuItem => ({ label: l.name, selected: l.id === lang, onSelect: () => setLang(l.id) }))];
   const showAll = useStore((s) => s.showAll);
   const section = useStore((s) => s.section);
   const external = useStore((s) => s.external);
-  // Its gateway is up and it still cannot answer: saying «activo» there would mislead.
+  // Its gateway is up and it still cannot answer: saying "running" there would mislead.
   const hermesAils = external?.hermes.gateway !== 'down' && external?.hermes.trouble === 'no-model';
 
   // The other machines are looked for when the app opens, so the list is there by the time it is asked for.
   useEffect(() => loadHosts(), []);
   const others = (hosts || []).filter((h) => !h.self);
   const hostItems: MenuItem[] = [
-    { heading: 'Tus máquinas' },
-    { label: host?.name?.split('.')[0] ?? 'Esta máquina', hint: 'Esta máquina', icon: <MonitorCog {...ICON} />, selected: true, onSelect: openMachine },
+    { heading: t('Your machines') },
+    { label: host?.name?.split('.')[0] ?? t('This machine'), hint: t('This machine'), icon: <MonitorCog {...ICON} />, selected: true, onSelect: openMachine },
     ...others.map((h): MenuItem => ({ label: h.name, hint: hostHint(h), icon: <Laptop {...ICON} />, disabled: !h.url, onSelect: () => visitHost(h) })),
     'divider',
-    { label: 'Buscar de nuevo', hint: hosts && !others.length ? 'No se ve otra computadora tuya en el tailnet' : undefined, icon: <RefreshCw {...ICON} />, onSelect: () => loadHosts(true) },
+    { label: t('Search again'), hint: hosts && !others.length ? t('No other computer of yours is visible on the tailnet') : undefined, icon: <RefreshCw {...ICON} />, onSelect: () => loadHosts(true) },
   ];
 
   const workspace = workspaces.find((w) => w.id === workspaceId);
@@ -68,46 +89,60 @@ export function Sidebar() {
   const workspaceItems: MenuItem[] = [
     ...workspaces.map((w) => {
       const n = attention(w.id);
-      return { label: w.name, hint: n ? `${n} ${n === 1 ? 'agente pide' : 'agentes piden'} atención` : undefined, selected: w.id === workspaceId, onSelect: () => selectWorkspace(w.id) };
+      return { label: w.name, hint: n ? (n === 1 ? t('{n} agent needs attention', { n }) : t('{n} agents need attention', { n })) : undefined, selected: w.id === workspaceId, onSelect: () => selectWorkspace(w.id) };
     }),
     'divider',
     {
-      label: 'Nuevo workspace',
+      label: t('New workspace'),
       icon: <Plus {...ICON} />,
       onSelect: async () => {
-        const name = await askText({ title: 'Nuevo workspace', label: 'Nombre', confirm: 'Crear' });
+        const name = await askText({ title: t('New workspace'), label: t('Name'), confirm: t('Create') });
         if (name) cmd('createWorkspace', { name });
       },
     },
     {
-      label: 'Renombrar este workspace',
+      label: t('Rename this workspace'),
       icon: <Pencil {...ICON} />,
       onSelect: async () => {
-        const name = await askText({ title: 'Renombrar workspace', label: 'Nombre', initial: workspace?.name, confirm: 'Guardar' });
+        const name = await askText({ title: t('Rename workspace'), label: t('Name'), initial: workspace?.name, confirm: t('Save') });
         if (name) cmd('renameWorkspace', { id: workspaceId, name });
       },
     },
     {
-      label: 'Borrar este workspace',
+      label: t('Delete this workspace'),
       icon: <Trash2 {...ICON} />,
       danger: true,
       disabled: workspaces.length <= 1 || mine.length > 0,
-      hint: mine.length > 0 ? 'Primero mueve o quita sus proyectos' : undefined,
+      hint: mine.length > 0 ? t('Move or remove its projects first') : undefined,
       onSelect: () => cmd('deleteWorkspace', { id: workspaceId }),
     },
   ];
 
   return (
-    <nav className="side" aria-label="Navegación">
+    <nav className="side" aria-label={t('Navigation')}>
       <div className="brand">
-        <svg className="brand-mark" viewBox="0 0 24 24" aria-hidden>
-          <path d="M2 18H22M2 18L7 7.5H17L22 18M7 7.5V18M17 7.5V18M7 7.5L12 18L17 7.5" />
+        {/* The app icon itself: scripts/icons.mjs draws this same bridge on this same sunset. */}
+        <svg className="brand-icon" viewBox="0 0 24 24" aria-hidden>
+          <defs>
+            <linearGradient id="brand-sky" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#f4b06a" />
+              <stop offset="1" stopColor="#d9634f" />
+            </linearGradient>
+          </defs>
+          <rect width="24" height="24" rx="5.5" fill="url(#brand-sky)" />
+          <g transform="translate(2.4 2.2) scale(0.8)">
+            <g fill="none" stroke="#141414" strokeLinecap="round" strokeLinejoin="round">
+              <path strokeWidth="1.5" d="M1.6 16.4H22.4M2 16.4L6 9.6L10 6.8H14L18 9.6L22 16.4" />
+              <path strokeWidth="0.85" d="M6 9.6V16.4M10 6.8V16.4M14 6.8V16.4M18 9.6V16.4M6 9.6L10 16.4M18 9.6L14 16.4M10 6.8L14 16.4M14 6.8L10 16.4" />
+            </g>
+            <path fill="#141414" d="M2.3 17.3H5.1L4.7 20.8H2.7ZM18.9 17.3H21.7L21.3 20.8H19.3Z" />
+          </g>
         </svg>
         <span className="brand-name">Puente</span>
         {framed ? (
-          <span className={`link ${connected ? 'link-on' : ''}`} title={connected ? `Conectado a ${host?.name ?? 'el servidor'}` : 'Reconectando'}>
+          <span className={`link ${connected ? 'link-on' : ''}`} title={connected ? (host?.name != null ? t('Connected to {name}', { name: host.name }) : t('Connected to the server')) : t('Reconnecting')}>
             <i />
-            <span className="mono">{connected ? host?.name?.split('.')[0] : 'sin conexión'}</span>
+            <span className="mono">{connected ? host?.name?.split('.')[0] : t('offline')}</span>
           </span>
         ) : (
           <Menu
@@ -122,10 +157,10 @@ export function Sidebar() {
                   p.onClick(e);
                 }}
                 className={`link ${connected ? 'link-on' : ''}`}
-                title={connected ? `Conectado a ${host?.name ?? 'el servidor'}. Cambiar de máquina` : 'Reconectando'}
+                title={connected ? (host?.name != null ? t('Connected to {name}. Switch machine', { name: host.name }) : t('Connected to the server. Switch machine')) : t('Reconnecting')}
               >
                 <i />
-                <span className="mono">{connected ? host?.name?.split('.')[0] : 'sin conexión'}</span>
+                <span className="mono">{connected ? host?.name?.split('.')[0] : t('offline')}</span>
                 <ChevronsUpDown size={12} strokeWidth={1.5} />
               </button>
             )}
@@ -148,7 +183,7 @@ export function Sidebar() {
         <span className="row-icon">
           <Search {...ICON} />
         </span>
-        <span className="row-label">Buscar</span>
+        <span className="row-label">{t('Search')}</span>
         <kbd>{navigator.platform.startsWith('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
       </button>
 
@@ -156,7 +191,7 @@ export function Sidebar() {
         <span className="row-icon">
           <LayoutGrid {...ICON} />
         </span>
-        <span className="row-label">Resumen</span>
+        <span className="row-label">{t('Overview')}</span>
         {active > 0 && <span className="row-meta mono">{active}</span>}
       </button>
 
@@ -164,21 +199,21 @@ export function Sidebar() {
         <span className="row-icon">
           <Building2 {...ICON} />
         </span>
-        <span className="row-label">Oficina</span>
+        <span className="row-label">{t('Office')}</span>
       </button>
 
       <button className={`row ${agentId === null && section === 'usage' ? 'active' : ''}`} onClick={openUsage}>
         <span className="row-icon">
           <ChartColumn {...ICON} />
         </span>
-        <span className="row-label">Uso</span>
+        <span className="row-label">{t('Usage')}</span>
       </button>
 
       <button className={`row ${agentId === null && section === 'machine' ? 'active' : ''}`} onClick={openMachine}>
         <span className="row-icon">
           <MonitorCog {...ICON} />
         </span>
-        <span className="row-label">Máquina</span>
+        <span className="row-label">{t('Machine')}</span>
       </button>
 
       {external?.hermes.installed && (
@@ -187,7 +222,7 @@ export function Sidebar() {
             <i className={`ext-dot ext-${hermesAils ? 'unknown' : external.hermes.gateway}`} />
           </span>
           <span className="row-label">Hermes</span>
-          <span className="row-meta">{hermesAils ? 'sin modelo' : external.hermes.gateway === 'up' ? 'activo' : external.hermes.gateway === 'down' ? 'detenido' : ''}</span>
+          <span className="row-meta">{hermesAils ? t('no model') : external.hermes.gateway === 'up' ? t('running') : external.hermes.gateway === 'down' ? t('stopped') : ''}</span>
         </button>
       )}
       {external?.grok.installed && (
@@ -196,15 +231,15 @@ export function Sidebar() {
             <i className={`ext-dot ext-${external.grok.running ? 'up' : 'down'}`} />
           </span>
           <span className="row-label">Grok Bot</span>
-          <span className="row-meta">{external.grok.running ? 'abierto' : 'cerrado'}</span>
+          <span className="row-meta">{external.grok.running ? t('open') : t('closed')}</span>
         </button>
       )}
 
       {/* This machine's projects and the other machines' agents scroll as one list: on a short screen neither squeezes the other out. */}
       <div className="side-scroll">
         <div className="section">
-          <span>Proyectos</span>
-          <button className="icon-btn icon-btn-sm" onClick={onAddProject} aria-label="Agregar proyecto" title="Agregar proyecto">
+          <span>{t('Projects')}</span>
+          <button className="icon-btn icon-btn-sm" onClick={onAddProject} aria-label={t('Add project')} title={t('Add project')}>
             <FolderPlus {...ICON} />
           </button>
         </div>
@@ -215,7 +250,7 @@ export function Sidebar() {
               <span className="row-icon">
                 <Plus {...ICON} />
               </span>
-              <span className="row-label">Agregar una carpeta</span>
+              <span className="row-label">{t('Add a folder')}</span>
             </button>
           )}
           {inUse.map((project) => (
@@ -234,7 +269,7 @@ export function Sidebar() {
               <span className="row-icon">
                 <ChevronRight {...ICON} className={`chevron ${restOpen ? 'open' : ''}`} />
               </span>
-              <span className="row-label">Todos los proyectos</span>
+              <span className="row-label">{t('All projects')}</span>
               <span className="row-meta mono">{rest.length}</span>
             </button>
           )}
@@ -249,13 +284,13 @@ export function Sidebar() {
 
       <footer className="side-foot">
         <dl>
-          <div title="Costo que reporta Claude Code, incluidas las consultas desde Codex. Los agentes más antiguos pueden tener registros incompletos de tokens.">
+          <div title={t('Cost reported by Claude Code, including consultations from Codex. Older agents may have incomplete token records.')}>
             <dt>Claude Agent</dt>
             <dd className="mono">{fmtCostBrief(use.claude.usd)}</dd>
             <dd className="mono side-tokens">{use.claude.tokens ? `${fmtTokensBrief(use.claude.tokens)} tokens` : '—'}</dd>
           </div>
           {codex?.available && (
-            <div title="Uso de Codex, incluidas las tareas que recibe de Claude Code. El importe se estima con los precios de API de OpenAI. La facturación depende de cómo hayas conectado Codex.">
+            <div title={t("Codex usage, including the tasks it gets from Claude Code. The amount is estimated at OpenAI's API prices. Billing depends on how you connected Codex.")}>
               <dt>Codex</dt>
               {codex.loggedIn && use.chatgpt.tokens ? (
                 <>
@@ -263,12 +298,12 @@ export function Sidebar() {
                   <dd className="mono side-tokens">{fmtTokensBrief(use.chatgpt.tokens)} tokens</dd>
                 </>
               ) : (
-                <dd className="mono side-wide">{codex.loggedIn ? 'sin uso' : 'sin sesión'}</dd>
+                <dd className="mono side-wide">{codex.loggedIn ? t('no usage') : t('not signed in')}</dd>
               )}
             </div>
           )}
           {agy?.available && (
-            <div title="Uso de Antigravity. El importe se estima con los precios de API de Google. La cuenta o el proyecto configurado determina cómo se aplica el consumo.">
+            <div title={t("Antigravity usage. The amount is estimated at Google's API prices. The configured account or project determines how the usage is charged.")}>
               <dt>Antigravity</dt>
               {agy.loggedIn !== false && use.google.tokens ? (
                 <>
@@ -276,33 +311,54 @@ export function Sidebar() {
                   <dd className="mono side-tokens">{fmtTokensBrief(use.google.tokens)} tokens</dd>
                 </>
               ) : (
-                <dd className="mono side-wide">{agy.loggedIn === false ? 'sin sesión' : 'sin uso'}</dd>
+                <dd className="mono side-wide">{agy.loggedIn === false ? t('not signed in') : t('no usage')}</dd>
               )}
             </div>
           )}
           {week && (
-            <div title="Cuota de uso que reporta Claude Code">
-              <dt>{week.key === 'five_hour' ? 'Límite de 5 h' : 'Límite semanal'}</dt>
+            <div title={t('Usage quota reported by Claude Code')}>
+              <dt>{week.key === 'five_hour' ? t('5 h limit') : t('Weekly limit')}</dt>
               <dd className="mono side-wide">{Math.round(week.utilization * 100)}%</dd>
             </div>
           )}
         </dl>
         <div className="side-tools">
-          <button className="icon-btn" onClick={() => openModal({ kind: 'subscriptions' })} title="Cuentas de agentes" aria-label="Cuentas de agentes">
+          <button className="icon-btn" onClick={() => openModal({ kind: 'subscriptions' })} title={t('Agent accounts')} aria-label={t('Agent accounts')}>
             <UserRound {...ICON} />
           </button>
-          <button className="icon-btn" onClick={() => openModal({ kind: 'remote' })} title="Acceso desde tu tailnet" aria-label="Acceso desde tu tailnet">
+          <button className="icon-btn" onClick={() => openModal({ kind: 'remote' })} title={t('Access from your tailnet')} aria-label={t('Access from your tailnet')}>
             <RadioTower {...ICON} />
           </button>
-          <button className="icon-btn" onClick={() => openModal({ kind: 'mcp' })} title="MCP: que otros agentes le manden trabajo a los tuyos" aria-label="MCP para otros agentes">
+          <button className="icon-btn" onClick={() => openModal({ kind: 'mcp' })} title={t('MCP: let other agents send work to yours')} aria-label={t('MCP for other agents')}>
             <Plug {...ICON} />
           </button>
-          <button className="icon-btn" onClick={toggleNotify} aria-pressed={notify} title={notify ? 'Avisos activos en este dispositivo' : 'Avisarme cuando un agente me necesite o termine'} aria-label={notify ? 'Desactivar avisos' : 'Activar avisos'}>
+          <button className="icon-btn" onClick={toggleNotify} aria-pressed={notify} title={notify ? t('Notifications are on for this device') : t('Notify me when an agent needs me or finishes')} aria-label={notify ? t('Turn off notifications') : t('Turn on notifications')}>
             {notify ? <Bell {...ICON} /> : <BellOff {...ICON} />}
           </button>
-          <button className="icon-btn" onClick={() => set({ theme: theme === 'dark' ? 'light' : 'dark' })} title={theme === 'dark' ? 'Tema claro' : 'Tema oscuro'}>
+          {isDesktopApp() && (
+            <Menu
+              items={soundItems}
+              width={260}
+              trigger={(p) => (
+                <button {...p} className="icon-btn" title={t('Sound when an agent finishes')} aria-label={t('Sound when an agent finishes')}>
+                  <Volume2 {...ICON} />
+                </button>
+              )}
+            />
+          )}
+          <button className="icon-btn" onClick={() => set({ theme: theme === 'dark' ? 'light' : 'dark' })} title={theme === 'dark' ? t('Light theme') : t('Dark theme')}>
             {theme === 'dark' ? <Sun {...ICON} /> : <Moon {...ICON} />}
           </button>
+          <Menu
+            items={langItems}
+            align="end"
+            width={176}
+            trigger={(p) => (
+              <button {...p} className="icon-btn" title={t('Language')} aria-label={t('Language')}>
+                <span className="mono">{lang.toUpperCase()}</span>
+              </button>
+            )}
+          />
         </div>
       </footer>
     </nav>
@@ -311,15 +367,16 @@ export function Sidebar() {
 
 function ProjectGroup({ project, agents, open, selected, others, onSessions }: { project: Project; agents: Agent[]; open: boolean; selected: string | null; others: { id: string; name: string }[]; onSessions: (id: string) => void }) {
   const toggle = () => set({ collapsed: { ...get().collapsed, [project.id]: open } });
+  const microItems: MenuItem[] = [...useMicroItems(project.id), 'divider'];
   const codex = useStore((s) => s.engines?.codex);
   const agy = useStore((s) => s.engines?.antigravity);
   const claims = useStore((s) => s.channels[project.id]?.claims.length ?? 0);
   const onBoard = useStore((s) => s.boardId === project.id && !s.agentId && s.section === 'agents');
   const items: MenuItem[] = [
-    { label: 'Nuevo agente', hint: 'Claude Agent', icon: <Plus {...ICON} />, onSelect: () => cmd('createAgent', { projectId: project.id }) },
+    { label: t('New agent'), hint: 'Claude Agent', icon: <Plus {...ICON} />, onSelect: () => cmd('createAgent', { projectId: project.id }) },
     {
-      label: 'Nuevo agente de Codex',
-      hint: !codex?.available ? 'Codex no está instalado en esta máquina' : !codex.loggedIn ? 'Falta iniciar sesión. Abre Cuentas de agentes' : 'Usa la cuenta de Codex configurada',
+      label: t('New Codex agent'),
+      hint: !codex?.available ? t('Codex is not installed on this machine') : !codex.loggedIn ? t('Not signed in yet. Open Agent accounts') : t('Uses the Codex account that is set up'),
       icon: <Plus {...ICON} />,
       disabled: !codex?.available,
       onSelect: () => cmd('createAgent', { projectId: project.id, engine: 'codex' }),
@@ -328,54 +385,58 @@ function ProjectGroup({ project, agents, open, selected, others, onSessions }: {
     ...(agy?.available
       ? [
           {
-            label: 'Nuevo agente de Antigravity',
-            hint: agy.loggedIn === false ? 'Falta iniciar sesión. Abre Cuentas de agentes' : 'Usa tu cuenta de Google',
+            label: t('New Antigravity agent'),
+            hint: agy.loggedIn === false ? t('Not signed in yet. Open Agent accounts') : t('Uses your Google account'),
             icon: <Plus {...ICON} />,
             onSelect: () => cmd('createAgent', { projectId: project.id, engine: 'antigravity' }),
           },
         ]
       : []),
     {
-      label: 'Nuevo agente en un worktree',
-      hint: project.git ? 'Rama y carpeta propias, sin pisar a otros agentes' : 'Solo en repositorios git',
+      label: t('New agent in a worktree'),
+      hint: project.git ? t('Its own branch and folder, without stepping on other agents') : t('Only in git repositories'),
       icon: <GitFork {...ICON} />,
       disabled: !project.git,
       onSelect: () => cmd('createAgent', { projectId: project.id, worktree: true }),
     },
-    { label: 'Reanudar una sesión de la terminal', icon: <SquareTerminal {...ICON} />, onSelect: () => onSessions(project.id) },
+    { label: t('Resume a terminal session'), icon: <SquareTerminal {...ICON} />, onSelect: () => onSessions(project.id) },
     'divider',
-    { label: 'Historial', hint: 'Lo que hicieron los agentes aquí', icon: <History {...ICON} />, onSelect: () => openModal({ kind: 'history', projectId: project.id }) },
-    { label: 'Tablero', hint: 'Qué tiene tomado cada agente y lo que se avisan', icon: <MessagesSquare {...ICON} />, onSelect: () => openBoard(project.id) },
-    { label: project.pinned ? 'Dejar de fijar' : 'Fijar arriba', icon: project.pinned ? <PinOff {...ICON} /> : <Pin {...ICON} />, onSelect: () => cmd('pinProject', { id: project.id, pinned: !project.pinned }) },
-    { label: 'Ver cambios', hint: project.git ? (project.git.dirty ? `${project.git.dirty} archivos sin commit` : 'Sin cambios pendientes') : 'Solo en repositorios git', icon: <FileDiff {...ICON} />, disabled: !project.git, onSelect: () => openModal({ kind: 'changes', projectId: project.id }) },
+    { label: t('History'), hint: t('What the agents did here'), icon: <History {...ICON} />, onSelect: () => openModal({ kind: 'history', projectId: project.id }) },
+    { label: t('Board'), hint: t('What each agent has claimed and the notices they send each other'), icon: <MessagesSquare {...ICON} />, onSelect: () => openBoard(project.id) },
+    { label: project.pinned ? t('Unpin') : t('Pin to top'), icon: project.pinned ? <PinOff {...ICON} /> : <Pin {...ICON} />, onSelect: () => cmd('pinProject', { id: project.id, pinned: !project.pinned }) },
+    { label: t('View changes'), hint: project.git ? (project.git.dirty ? (project.git.dirty === 1 ? t('{n} uncommitted file', { n: project.git.dirty }) : t('{n} uncommitted files', { n: project.git.dirty })) : t('No pending changes')) : t('Only in git repositories'), icon: <FileDiff {...ICON} />, disabled: !project.git, onSelect: () => openModal({ kind: 'changes', projectId: project.id }) },
     ...(isLocal()
       ? [
-          { label: 'Abrir en el editor', icon: <Code {...ICON} />, onSelect: () => openOnHost(project.id, 'editor') } as MenuItem,
-          { label: 'Abrir en la terminal', icon: <SquareTerminal {...ICON} />, onSelect: () => openOnHost(project.id, 'terminal') } as MenuItem,
-          { label: 'Mostrar la carpeta', icon: <FolderOpen {...ICON} />, onSelect: () => openOnHost(project.id, 'folder') } as MenuItem,
+          { label: t('Open in the editor'), icon: <Code {...ICON} />, onSelect: () => openOnHost(project.id, 'editor') } as MenuItem,
+          { label: t('Open in the terminal'), icon: <SquareTerminal {...ICON} />, onSelect: () => openOnHost(project.id, 'terminal') } as MenuItem,
+          { label: t('Show the folder'), icon: <FolderOpen {...ICON} />, onSelect: () => openOnHost(project.id, 'folder') } as MenuItem,
         ]
       : []),
     'divider',
+    ...microItems,
     ...(others.length
-      ? [{ heading: 'Mover a' } as MenuItem, ...others.map((w): MenuItem => ({ label: w.name, icon: <ArrowRightLeft {...ICON} />, onSelect: () => cmd('moveProject', { id: project.id, workspaceId: w.id }) })), 'divider' as MenuItem]
+      ? [{ heading: t('Move to') } as MenuItem, ...others.map((w): MenuItem => ({ label: w.name, icon: <ArrowRightLeft {...ICON} />, onSelect: () => cmd('moveProject', { id: project.id, workspaceId: w.id }) })), 'divider' as MenuItem]
       : []),
     {
-      label: 'Renombrar',
+      label: t('Rename'),
       icon: <Pencil {...ICON} />,
       onSelect: async () => {
-        const name = await askText({ title: 'Renombrar proyecto', label: 'Nombre', initial: project.name, confirm: 'Guardar' });
+        const name = await askText({ title: t('Rename project'), label: t('Name'), initial: project.name, confirm: t('Save') });
         if (name) cmd('renameProject', { id: project.id, name });
       },
     },
     {
-      label: 'Quitar de Puente',
+      label: t('Remove from Puente'),
       icon: <Trash2 {...ICON} />,
       danger: true,
       onSelect: async () => {
         const ok = await askConfirm({
-          title: 'Quitar proyecto',
-          body: `«${project.name}» y sus ${agents.length} agentes salen de Puente. La carpeta y las sesiones de Claude Code no se tocan.`,
-          confirm: 'Quitar',
+          title: t('Remove project'),
+          body:
+            agents.length === 1
+              ? t('"{name}" and its {n} agent are removed from Puente. The folder and the Claude Code sessions are left untouched.', { name: project.name, n: agents.length })
+              : t('"{name}" and its {n} agents are removed from Puente. The folder and the Claude Code sessions are left untouched.', { name: project.name, n: agents.length }),
+          confirm: t('Remove'),
           danger: true,
         });
         if (ok) cmd('removeProject', { id: project.id });
@@ -391,7 +452,7 @@ function ProjectGroup({ project, agents, open, selected, others, onSessions }: {
           </span>
           <span className="row-label">{project.name}</span>
           {project.git && (
-            <span className="row-meta mono branch" title={project.git.dirty ? `${project.git.dirty} archivos con cambios` : 'Sin cambios'}>
+            <span className="row-meta mono branch" title={project.git.dirty ? (project.git.dirty === 1 ? t('{n} changed file', { n: project.git.dirty }) : t('{n} changed files', { n: project.git.dirty })) : t('No changes')}>
               <GitBranch size={12} strokeWidth={1.5} />
               <span className="branch-name">{project.git.branch}</span>
               {project.git.dirty > 0 && <span className="dirty">{project.git.dirty}</span>}
@@ -399,14 +460,14 @@ function ProjectGroup({ project, agents, open, selected, others, onSessions }: {
           )}
         </button>
         <span className="row-actions">
-          <button className="icon-btn icon-btn-sm" aria-label={`Nuevo agente en ${project.name}`} title="Nuevo agente" onClick={() => cmd('createAgent', { projectId: project.id })}>
+          <button className="icon-btn icon-btn-sm" aria-label={t('New agent in {name}', { name: project.name })} title={t('New agent')} onClick={() => cmd('createAgent', { projectId: project.id })}>
             <Plus {...ICON} />
           </button>
           <Menu
             items={items}
             width={300}
             trigger={(p) => (
-              <button {...p} className="icon-btn icon-btn-sm" aria-label="Opciones del proyecto">
+              <button {...p} className="icon-btn icon-btn-sm" aria-label={t('Project options')}>
                 <MoreHorizontal {...ICON} />
               </button>
             )}
@@ -418,7 +479,7 @@ function ProjectGroup({ project, agents, open, selected, others, onSessions }: {
           <span className="row-icon">
             <MessagesSquare {...ICON} />
           </span>
-          <span className="row-label">Tablero</span>
+          <span className="row-label">{t('Board')}</span>
           {claims > 0 && <span className="row-meta mono">{claims}</span>}
         </button>
       )}
@@ -456,14 +517,14 @@ function AwayTree() {
         return (
           <div key={h.name}>
             <div className="section">
-              <span>En {h.name}</span>
-              <button className="icon-btn icon-btn-sm" onClick={() => visitHost(h)} aria-label={`Usar ${h.name} desde aquí`} title={`Usar ${h.name} desde aquí`}>
+              <span>{t('On {name}', { name: h.name })}</span>
+              <button className="icon-btn icon-btn-sm" onClick={() => visitHost(h)} aria-label={t('Use {name} from here', { name: h.name })} title={t('Use {name} from here', { name: h.name })}>
                 <Laptop {...ICON} />
               </button>
             </div>
             <div className="tree">
               {shown.map((a) => (
-                <button key={a.id} className="row row-agent row-away" onClick={() => visitHost(h, a.id)} title={`${a.project} · en ${h.name}`}>
+                <button key={a.id} className="row row-agent row-away" onClick={() => visitHost(h, a.id)} title={t('{project} · on {name}', { project: a.project, name: h.name })}>
                   <span className="row-icon">
                     <BotAvatar avatar={a.avatar} status={a.status} size={20} live={a.status !== 'idle'} />
                   </span>
@@ -473,7 +534,7 @@ function AwayTree() {
               ))}
               {h.agents.length > shown.length && (
                 <button className="row row-ghost" onClick={() => visitHost(h)}>
-                  <span className="row-label">Ver los {h.agents.length} en {h.name}</span>
+                  <span className="row-label">{t('See all {n} on {name}', { n: h.agents.length, name: h.name })}</span>
                 </button>
               )}
             </div>

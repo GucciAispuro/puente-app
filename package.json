@@ -4,15 +4,21 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Consola web para manejar agentes de Claude Code en tu máquina, pensada para tu tailnet.",
+  "description": "A console for coding agents (Claude Code, Codex, Antigravity) hosted on your own machines and reachable only over your tailnet.",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "vite build",
     "start": "node server/index.mjs",
     "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"server/micro/**\" --test-coverage-lines=80 --test-coverage-branches=75 --test-coverage-functions=80 \"test/**/*.test.mjs\"",
+    "test:mutation": "npx --yes @stryker-mutator/core@9 run",
+    "micro:build": "node scripts/micro-build.mjs",
     "app": "vite build && electron .",
-    "dist": "vite build && electron-builder",
-    "icons": "electron scripts/icons.mjs"
+    "dist": "npm run micro:build && vite build && electron-builder",
+    "install:mac": "node scripts/install-mac.mjs",
+    "icons": "electron scripts/icons.mjs",
+    "i18n": "node scripts/i18n-check.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -71,6 +77,7 @@
       "electron/**",
       "build/tray*.png",
       "build/icon.png",
+      "build/micro-helper",
       "package.json",
       "LICENSE*",
       "THIRD_PARTY_NOTICES.md",

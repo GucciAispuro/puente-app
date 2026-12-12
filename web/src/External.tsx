@@ -7,13 +7,14 @@ import { Orb, Waiting, askConfirm } from './ui';
 import { Answering, Plush, Tabs } from './fx';
 import { Prose } from './Transcript';
 import { api, openMachine, openModal, refreshExternal, set, toast, useStore } from './store';
+import { t, tx } from './i18n';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
 
 function Head({ title, line, face, children }: { title: string; line: string; face?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <header className="page-head">
-      <button className="icon-btn nav-toggle" aria-label="Abrir navegación" onClick={() => set({ navOpen: true })}>
+      <button className="icon-btn nav-toggle" aria-label={t('Open navigation')} onClick={() => set({ navOpen: true })}>
         <MenuIcon {...ICON} />
       </button>
       {face && <span className="ext-face">{face}</span>}
@@ -32,8 +33,8 @@ type Message = { id: string; role: 'user' | 'assistant' | 'error'; text: string;
 type Tab = 'chat' | 'logs' | 'status';
 const HERMES_TABS: { id: Tab; label: string }[] = [
   { id: 'chat', label: 'Chat' },
-  { id: 'logs', label: 'Registros' },
-  { id: 'status', label: 'Estado' },
+  { id: 'logs', label: t('Logs') },
+  { id: 'status', label: t('Status') },
 ];
 
 export function HermesView() {
@@ -45,15 +46,15 @@ export function HermesView() {
     if (action !== 'start') {
       const ok = await askConfirm(
         action === 'stop'
-          ? { title: '¿Detener el gateway de Hermes?', body: 'Hermes deja de contestar en Telegram y en sus demás canales hasta que lo inicies otra vez.', confirm: 'Detener', danger: true }
-          : { title: '¿Reiniciar el gateway de Hermes?', body: 'Se corta lo que Hermes esté haciendo en este momento y vuelve a arrancar.', confirm: 'Reiniciar', danger: true },
+          ? { title: t('Stop the Hermes gateway?'), body: t('Hermes stops answering on Telegram and on its other channels until you start it again.'), confirm: t('Stop'), danger: true }
+          : { title: t('Restart the Hermes gateway?'), body: t('Whatever Hermes is doing right now is cut off, and it starts up again.'), confirm: t('Restart'), danger: true },
       );
       if (!ok) return;
     }
     setWorking(action);
     try {
       await api('/api/external/hermes/gateway', { action });
-      toast(action === 'start' ? 'Gateway de Hermes iniciado' : action === 'stop' ? 'Gateway de Hermes detenido' : 'Gateway de Hermes reiniciado');
+      toast(action === 'start' ? t('Hermes gateway started') : action === 'stop' ? t('Hermes gateway stopped') : t('Hermes gateway restarted'));
     } catch (err) {
       toast((err as Error).message);
     }
@@ -63,30 +64,40 @@ export function HermesView() {
     refreshExternal();
   };
 
-  if (!hermes) return <Waiting text="Buscando a Hermes" state="searching" />;
-  if (!hermes.installed) return <p className="machine-note">Hermes no está instalado en esta máquina.</p>;
+  if (!hermes) return <Waiting text={t('Looking for Hermes')} state="searching" />;
+  if (!hermes.installed) return <p className="machine-note">{t('Hermes is not installed on this machine.')}</p>;
 
   const noModel = hermes.gateway !== 'down' && hermes.trouble === 'no-model';
-  const line = `${hermes.gateway === 'up' ? 'Gateway activo' : hermes.gateway === 'down' ? 'Gateway detenido' : 'No se sabe si el gateway corre'}${noModel ? ', sin modelo configurado' : ''}`;
+  // A stopped gateway never reports a missing model, so that pair has no text.
+  const line =
+    hermes.gateway === 'down'
+      ? t('Gateway stopped')
+      : hermes.gateway === 'up'
+        ? noModel
+          ? t('Gateway running, no model configured')
+          : t('Gateway running')
+        : noModel
+          ? t('Unknown whether the gateway is running, no model configured')
+          : t('Unknown whether the gateway is running');
   return (
     <section className="machine">
       <Head title="Hermes" line={`${line} · Nous Research`} face={<Plush type="droid" state={hermes.gateway === 'down' ? 'sleeping' : working ? 'working' : 'default'} />}>
         <div className="ext-actions">
           {hermes.gateway !== 'up' && (
-            <button className="btn" disabled={!!working} onClick={() => gateway('start')} title="Iniciar el gateway" aria-label="Iniciar el gateway">
+            <button className="btn" disabled={!!working} onClick={() => gateway('start')} title={t('Start the gateway')} aria-label={t('Start the gateway')}>
               <Play {...ICON} />
-              <span>Iniciar</span>
+              <span>{t('Start')}</span>
             </button>
           )}
           {hermes.gateway !== 'down' && (
             <>
-              <button className="btn" disabled={!!working} onClick={() => gateway('restart')} title="Reiniciar el gateway" aria-label="Reiniciar el gateway">
+              <button className="btn" disabled={!!working} onClick={() => gateway('restart')} title={t('Restart the gateway')} aria-label={t('Restart the gateway')}>
                 <RotateCw {...ICON} />
-                <span>Reiniciar</span>
+                <span>{t('Restart')}</span>
               </button>
-              <button className="btn" disabled={!!working} onClick={() => gateway('stop')} title="Detener el gateway" aria-label="Detener el gateway">
+              <button className="btn" disabled={!!working} onClick={() => gateway('stop')} title={t('Stop the gateway')} aria-label={t('Stop the gateway')}>
                 <Square size={12} strokeWidth={0} fill="currentColor" />
-                <span>Detener</span>
+                <span>{t('Stop')}</span>
               </button>
             </>
           )}
@@ -112,7 +123,7 @@ function HermesChat({ withMemory, noModel }: { withMemory: boolean; noModel: boo
   const end = useRef<HTMLDivElement>(null);
 
   const attach = async (files: Iterable<File>) => {
-    if (!withMemory) return toast('Para mandarle imágenes a Hermes hace falta su servidor API activo');
+    if (!withMemory) return toast(t('Sending images to Hermes needs its API server running'));
     const added: Attachment[] = [];
     for (const file of files) {
       if (!file.type.startsWith('image/')) continue;
@@ -120,7 +131,7 @@ function HermesChat({ withMemory, noModel }: { withMemory: boolean; noModel: boo
       if (a) added.push(a);
     }
     if (added.length) setImages((cur) => [...cur, ...added].slice(0, 4));
-    else toast('Solo se pueden adjuntar imágenes');
+    else toast(t('Only images can be attached'));
   };
 
   const load = () => api<{ messages: Message[]; busy: boolean }>('/api/external/hermes/chat').then((r) => setMessages(r.messages), () => setMessages([]));
@@ -142,7 +153,7 @@ function HermesChat({ withMemory, noModel }: { withMemory: boolean; noModel: boo
     setMessages((m) => [...(m ?? []), { id: `local-${Date.now()}`, role: 'user', text, localImages: sent.map((i) => i.url) }]);
     try {
       const res = await fetch('/api/external/hermes/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, images: sent.map(({ mediaType, data }) => ({ mediaType, data })) }) });
-      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || 'Hermes no respondió');
+      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || t('Hermes did not respond'));
       // The answer is written as Hermes produces it.
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -163,7 +174,7 @@ function HermesChat({ withMemory, noModel }: { withMemory: boolean; noModel: boo
   };
 
   const reset = async () => {
-    if (!(await askConfirm({ title: '¿Empezar una conversación nueva?', body: 'Se borra esta conversación de Puente. Lo que Hermes guardó en su propia memoria no se toca.', confirm: 'Empezar de nuevo', danger: true }))) return;
+    if (!(await askConfirm({ title: t('Start a new conversation?'), body: t('This conversation is deleted from Puente. What Hermes saved in its own memory is left alone.'), confirm: t('Start over'), danger: true }))) return;
     await api('/api/external/hermes/reset', {}).catch(() => {});
     load();
   };
@@ -172,9 +183,9 @@ function HermesChat({ withMemory, noModel }: { withMemory: boolean; noModel: boo
     <div className="ext-chat">
       <div className="scroll">
         <div className="column transcript">
-          {messages?.length === 0 && !live && noModel && <p className="machine-note neg">Hermes no tiene un modelo configurado y no va a poder contestar. En «Estado» están los pasos.</p>}
+          {messages?.length === 0 && !live && noModel && <p className="machine-note neg">{t('Hermes has no model configured and will not be able to answer. The steps are under "Status".')}</p>}
           {messages?.length === 0 && !live && !noModel && (
-            <p className="machine-note">{withMemory ? 'Escríbele a Hermes. La conversación continúa de un mensaje al siguiente.' : 'Escríbele a Hermes. Sin su servidor API activo, cada mensaje va suelto y no recuerda los anteriores; en «Estado» dice cómo activarlo.'}</p>
+            <p className="machine-note">{withMemory ? t('Write to Hermes. The conversation carries on from one message to the next.') : t('Write to Hermes. Without its API server running, each message goes on its own and it does not remember the earlier ones; "Status" says how to turn it on.')}</p>
           )}
           {messages?.map((m) =>
             m.role === 'user' ? (
@@ -183,7 +194,7 @@ function HermesChat({ withMemory, noModel }: { withMemory: boolean; noModel: boo
                   <div className="sent-images">
                     {(m.localImages ?? m.images!.map((name) => `/api/upload/${name}`)).map((src) => (
                       <a key={src} href={src} target="_blank" rel="noreferrer">
-                        <img src={src} alt="Imagen adjunta" loading="lazy" />
+                        <img src={src} alt={t('Attached image')} loading="lazy" />
                       </a>
                     ))}
                   </div>
@@ -203,8 +214,8 @@ function HermesChat({ withMemory, noModel }: { withMemory: boolean; noModel: boo
           {sending && (
             <div className="item assistant">
               {live ? <Prose text={live} /> : <p className="ext-waiting">
-                  <Orb state="working" label="Hermes está trabajando" />
-                  Hermes está trabajando
+                  <Orb state="working" label={t('Hermes is working')} />
+                  {t('Hermes is working')}
                 </p>}
             </div>
           )}
@@ -226,7 +237,7 @@ function HermesChat({ withMemory, noModel }: { withMemory: boolean; noModel: boo
                   {images.map((img, i) => (
                     <div key={i} className="attachment">
                       <img src={img.url} alt="" />
-                      <button type="button" aria-label="Quitar imagen" onClick={() => setImages((cur) => cur.filter((_, j) => j !== i))}>
+                      <button type="button" aria-label={t('Remove image')} onClick={() => setImages((cur) => cur.filter((_, j) => j !== i))}>
                         <X size={12} strokeWidth={2} />
                       </button>
                     </div>
@@ -249,16 +260,16 @@ function HermesChat({ withMemory, noModel }: { withMemory: boolean; noModel: boo
                     send();
                   }
                 }}
-                placeholder="Mensaje para Hermes"
-                aria-label="Mensaje para Hermes"
+                placeholder={t('Message for Hermes')}
+                aria-label={t('Message for Hermes')}
                 rows={1}
               />
               <div className="composer-bar">
                 <button type="button" className="btn btn-sm" onClick={reset} disabled={sending || !messages?.length}>
                   <Trash2 {...ICON} />
-                  <span>Conversación nueva</span>
+                  <span>{t('New conversation')}</span>
                 </button>
-                <button type="button" className="icon-btn" onClick={() => picker.current?.click()} title="Adjuntar imagen" aria-label="Adjuntar imagen">
+                <button type="button" className="icon-btn" onClick={() => picker.current?.click()} title={t('Attach image')} aria-label={t('Attach image')}>
                   <Paperclip {...ICON} />
                 </button>
                 <input
@@ -273,7 +284,7 @@ function HermesChat({ withMemory, noModel }: { withMemory: boolean; noModel: boo
                   }}
                 />
                 <span className="card-spacer" />
-                <button type="submit" className="btn btn-primary btn-send" aria-label="Enviar" title="Enviar (Enter)" disabled={(!draft.trim() && !images.length) || sending}>
+                <button type="submit" className="btn btn-primary btn-send" aria-label={t('Send')} title={t('Send (Enter)')} disabled={(!draft.trim() && !images.length) || sending}>
                   <ArrowUp {...ICON} />
                 </button>
               </div>
@@ -307,10 +318,10 @@ function HermesLogs() {
       <div className="files-actions">
         <button className="btn btn-sm" onClick={load}>
           <RefreshCw {...ICON} />
-          <span>Actualizar</span>
+          <span>{t('Refresh')}</span>
         </button>
       </div>
-      {error ? <p className="machine-note neg">{error}</p> : text === null ? <Waiting text="Leyendo los registros del gateway" state="searching" /> : <pre className="code ext-logs" ref={box}>{text || 'El registro está vacío'}</pre>}
+      {error ? <p className="machine-note neg">{error}</p> : text === null ? <Waiting text={t('Reading the gateway logs')} state="searching" /> : <pre className="code ext-logs" ref={box}>{text || t('The log is empty')}</pre>}
     </div>
   );
 }
@@ -326,37 +337,37 @@ function HermesState() {
     <div className="page ext-state">
       {hermes.gateway !== 'down' && hermes.trouble === 'no-model' && (
         <section className="fleet-group">
-          <h2>Modelo</h2>
-          <p className="neg">Hermes no tiene un modelo configurado. Su gateway corre, pero el último mensaje falló con «No LLM provider configured», así que no puede contestar aquí ni en sus demás canales.</p>
-          <p>Para darle uno, abre una terminal en esta máquina (Máquina → Terminal) y corre:</p>
+          <h2>{t('Model')}</h2>
+          <p className="neg">{t('Hermes has no model configured. Its gateway is running, but the last message failed with "No LLM provider configured", so it cannot answer here or on its other channels.')}</p>
+          <p>{t('To give it one, open a terminal on this machine (Machine → Terminal) and run:')}</p>
           <pre className="code">hermes model</pre>
-          <p>Elige un proveedor y sigue lo que pida: iniciar sesión, por ejemplo con tu plan de ChatGPT, o pegar una llave de API. Eso lo haces tú; Puente no ve ni guarda esas credenciales. Después escríbele otra vez: este aviso se quita cuando Hermes contesta o cuando reinicias su gateway.</p>
+          <p>{t('Choose a provider and follow what it asks for: signing in, for example with your ChatGPT plan, or pasting an API key. That part is yours to do; Puente neither sees nor stores those credentials. Then write to it again: this notice goes away when Hermes answers or when you restart its gateway.')}</p>
         </section>
       )}
       <section className="fleet-group">
-        <h2>Lo que dice Hermes</h2>
-        <pre className="code">{text === null ? 'Preguntando' : text || 'hermes gateway status no devolvió nada'}</pre>
+        <h2>{t('What Hermes says')}</h2>
+        <pre className="code">{text === null ? t('Asking') : text || t('hermes gateway status returned nothing')}</pre>
       </section>
       <section className="fleet-group">
-        <h2>Servidor API</h2>
+        <h2>{t('API server')}</h2>
         {hermes.apiUp ? (
-          <p>Activo. Puente chatea con Hermes por ahí, en una sola conversación que continúa.</p>
+          <p>{t('Running. Puente chats with Hermes through it, in a single conversation that carries on.')}</p>
         ) : hermes.apiEnabled ? (
-          <p>Está activado en la configuración de Hermes pero no responde. Corre dentro del gateway: si el gateway está detenido, inícialo; si lo acabas de activar, reinícialo.</p>
+          <p>{t("It is turned on in Hermes's configuration but does not respond. It runs inside the gateway: if the gateway is stopped, start it; if you just turned it on, restart it.")}</p>
         ) : (
           <>
-            <p>No está activado. Sin él, Puente le manda cada mensaje suelto y Hermes no recuerda los anteriores. Para activarlo, agrega estas dos líneas al archivo .env de Hermes y reinicia el gateway:</p>
-            <pre className="code">{'API_SERVER_ENABLED=true\nAPI_SERVER_KEY=una-llave-larga-que-inventes'}</pre>
-            <p>Puente lee esa llave del mismo archivo; no hay que copiarla aquí.</p>
+            <p>{t("It is not turned on. Without it, Puente sends each message on its own and Hermes does not remember the earlier ones. To turn it on, add these two lines to Hermes's .env file and restart the gateway:")}</p>
+            <pre className="code">{`API_SERVER_ENABLED=true\nAPI_SERVER_KEY=${t('a-long-key-you-make-up')}`}</pre>
+            <p>{t('Puente reads that key from the same file; there is no need to copy it here.')}</p>
           </>
         )}
-        {hermes.apiEnabled && !hermes.apiKey && <p className="neg">Falta API_SERVER_KEY en el .env de Hermes; sin llave su servidor API no arranca.</p>}
+        {hermes.apiEnabled && !hermes.apiKey && <p className="neg">{t("API_SERVER_KEY is missing from Hermes's .env; without a key its API server does not start.")}</p>}
       </section>
       <section className="fleet-group">
-        <h2>Que Hermes le mande trabajo a tus agentes</h2>
-        <p>Puente tiene un servidor MCP para eso: Hermes puede lanzar agentes de Claude Code, escribirles y leer lo que contestan, sin poder aprobar nada por ti.</p>
+        <h2>{t('Let Hermes send work to your agents')}</h2>
+        <p>{t('Puente has an MCP server for that: Hermes can launch Claude Code agents, write to them and read what they answer, without being able to approve anything for you.')}</p>
         <button className="btn" onClick={() => openModal({ kind: 'mcp' })}>
-          Ver el token y la configuración
+          {t('See the token and the configuration')}
         </button>
       </section>
     </div>
@@ -377,14 +388,14 @@ export function GrokView() {
     if (grok) setBotId(grok.botId);
   }, [grok?.botId]);
 
-  if (!grok) return <Waiting text="Buscando a Grok Bot" state="searching" />;
-  if (!grok.installed) return <p className="machine-note">Grok Bot no está instalado en esta máquina.</p>;
+  if (!grok) return <Waiting text={t('Looking for Grok Bot')} state="searching" />;
+  if (!grok.installed) return <p className="machine-note">{t('Grok Bot is not installed on this machine.')}</p>;
 
   const open = async (message: string) => {
     setBusy(true);
     try {
       await api('/api/external/grok/open', { text: message });
-      toast(message ? 'Quedó escrito en Grok Bot. Falta enviarlo ahí' : 'Grok Bot se abrió en la máquina');
+      toast(message ? t('It is typed into Grok Bot. It still has to be sent from there') : t('Grok Bot opened on the machine'));
       if (message) setText('');
     } catch (err) {
       toast((err as Error).message);
@@ -396,7 +407,7 @@ export function GrokView() {
   const saveId = async () => {
     try {
       await api('/api/external/grok/config', { botId });
-      toast(botId ? 'ID del Bot guardado' : 'Se usará tu Bot principal');
+      toast(botId ? t('Bot ID saved') : t('Your main Bot will be used'));
       refreshExternal();
     } catch (err) {
       toast((err as Error).message);
@@ -405,23 +416,25 @@ export function GrokView() {
 
   return (
     <section className="machine">
-      <Head title="Grok Bot" line={`${grok.running ? 'La app está abierta' : 'La app está cerrada'} · xAI`} face={<Plush type="alien" state={!grok.running ? 'sleeping' : busy ? 'working' : 'default'} />}>
+      <Head title="Grok Bot" line={`${grok.running ? t('The app is open') : t('The app is closed')} · xAI`} face={<Plush type="alien" state={!grok.running ? 'sleeping' : busy ? 'working' : 'default'} />}>
         <div className="ext-actions">
-          <button className="btn" disabled={busy} onClick={() => open('')} title="Abrir Grok Bot en la máquina" aria-label="Abrir Grok Bot en la máquina">
+          <button className="btn" disabled={busy} onClick={() => open('')} title={t('Open Grok Bot on the machine')} aria-label={t('Open Grok Bot on the machine')}>
             <ExternalLink {...ICON} />
-            <span>Abrir en la máquina</span>
+            <span>{t('Open on the machine')}</span>
           </button>
         </div>
       </Head>
       <div className="page ext-state">
         <section className="fleet-group">
-          <h2>Dejarle un mensaje</h2>
+          <h2>{t('Leave it a message')}</h2>
           <p>
-            Grok Bot no tiene forma de recibir mensajes desde otro programa. Lo único que permite es abrir su app con el texto ya escrito en la caja; no lo envía. Para enviarlo hay que presionar Enter en la app, lo que puedes hacer desde{' '}
-            <button className="ext-link" onClick={openMachine}>
-              Máquina → Pantalla
-            </button>
-            .
+            {tx('Grok Bot has no way to receive messages from another program. All it allows is opening its app with the text already typed in the box; it does not send it. To send it you have to press Enter in the app, which you can do from {link}.', {
+              link: (
+                <button className="ext-link" onClick={openMachine}>
+                  {t('Machine → Screen')}
+                </button>
+              ),
+            })}
           </p>
           <form
             className="ext-prompt"
@@ -430,22 +443,22 @@ export function GrokView() {
               if (text.trim()) open(text);
             }}
           >
-            <textarea value={text} onChange={(e) => setText(e.target.value.slice(0, GROK_LIMIT))} placeholder="Mensaje para Grok Bot" aria-label="Mensaje para Grok Bot" rows={4} />
+            <textarea value={text} onChange={(e) => setText(e.target.value.slice(0, GROK_LIMIT))} placeholder={t('Message for Grok Bot')} aria-label={t('Message for Grok Bot')} rows={4} />
             <div className="ext-prompt-foot">
               <span className="mono">
                 {text.length} / {GROK_LIMIT}
               </span>
               <button type="submit" className="btn btn-primary" disabled={!text.trim() || busy}>
-                Dejarlo escrito en Grok Bot
+                {t('Leave it typed in Grok Bot')}
               </button>
             </div>
           </form>
-          <p className="ext-fine">Si la caja de Grok Bot ya tiene texto, la app no lo reemplaza.</p>
+          <p className="ext-fine">{t("If Grok Bot's box already has text, the app does not replace it.")}</p>
         </section>
 
         <section className="fleet-group">
-          <h2>A cuál Bot</h2>
-          <p>Sin un ID se usa tu Bot principal. Para otro, en Grok Bot haz clic en el nombre del Bot, elige Share y luego Copy link: el ID es el final de ese enlace.</p>
+          <h2>{t('Which Bot')}</h2>
+          <p>{t("Without an ID your main Bot is used. For another one, in Grok Bot click the Bot's name, choose Share and then Copy link: the ID is the end of that link.")}</p>
           <form
             className="ext-id"
             onSubmit={(e) => {
@@ -453,9 +466,9 @@ export function GrokView() {
               saveId();
             }}
           >
-            <input className="filter mono" value={botId} onChange={(e) => setBotId(e.target.value.trim())} placeholder="ID del Bot (opcional)" aria-label="ID del Bot" spellCheck={false} autoCapitalize="none" autoCorrect="off" />
+            <input className="filter mono" value={botId} onChange={(e) => setBotId(e.target.value.trim())} placeholder={t('Bot ID (optional)')} aria-label={t('Bot ID')} spellCheck={false} autoCapitalize="none" autoCorrect="off" />
             <button className="btn" type="submit" disabled={botId === grok.botId}>
-              Guardar
+              {t('Save')}
             </button>
           </form>
         </section>

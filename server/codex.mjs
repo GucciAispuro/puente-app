@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, save, uid, HOME, readTranscript, appendTranscript } from './store.mjs';
 import { filesNote } from './extras.mjs';
+import { t } from './i18n.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WIN = process.platform === 'win32';
@@ -22,10 +23,10 @@ export const CODEX_MODES = ['read-only', 'workspace-write', 'danger-full-access'
 export const CODEX_DEFAULT_MODE = 'workspace-write';
 
 const oneLine = (s, n = 90) => {
-  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
-  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+  const flat = String(s ?? '').replace(/\s+/g, ' ').trim();
+  return flat.length > n ? flat.slice(0, n - 1) + '…' : flat;
 };
-const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… ${s.length - n} caracteres más` : s);
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}\n${t('… {n} more characters', { n: s.length - n })}` : s);
 
 // ---- finding Codex ----------------------------------------------------------------
 
@@ -123,7 +124,7 @@ export function codexBin() {
 let sdk = null;
 async function client(extra = {}) {
   const override = cliOverride();
-  if (override === null) throw new Error('Codex no está instalado en esta máquina. Instálalo e inicia sesión con: codex login');
+  if (override === null) throw new Error(t('Codex is not installed on this machine. Install it and sign in with: codex login'));
   sdk ??= await import('@openai/codex-sdk');
   return new sdk.Codex({ ...(override ? { codexPathOverride: override } : {}), ...extra });
 }
@@ -237,12 +238,12 @@ export class CodexRuntime {
     text = text.trim();
     if (!text && !images.length && !files.length) return;
     if (text === '/compact' || text.startsWith('/compact ')) {
-      this.note('Codex compacta su contexto solo; aquí no hay nada que compactar a mano');
+      this.note(t('Codex compacts its context on its own; there is nothing to compact by hand here'));
       return;
     }
     this.addItem({ kind: 'user', text, ...(images.length ? { images: images.map((i) => i.name) } : {}), ...(files.length ? { files: files.map(({ name, label, size }) => ({ name, label, size })) } : {}), ...(via ? { via } : {}) });
     if (!a.titled) {
-      a.title = oneLine(text || files[0]?.label || 'Imagen adjunta', 52);
+      a.title = oneLine(text || files[0]?.label || t('Attached image'), 52);
       a.titled = true;
     }
     a.error = null;
@@ -265,12 +266,12 @@ export class CodexRuntime {
     this.turnStartedAt = Date.now();
     this.interrupting = false;
     this.abort = new AbortController();
-    this.turn = { prompt: oneLine(next.text || 'Imagen adjunta', 400), files: new Set(), commands: 0, startedAt: Date.now() };
+    this.turn = { prompt: oneLine(next.text || t('Attached image'), 400), files: new Set(), commands: 0, startedAt: Date.now() };
     this.changed();
 
     let outcome = 'ok';
     try {
-      if (!cwd) throw new Error('El proyecto de este agente ya no existe');
+      if (!cwd) throw new Error(t("This agent's project no longer exists"));
       // When the server offers it, Codex gets a way to ask Claude Code for a second opinion.
       // Its one tool only reads, and nobody could answer an approval prompt here, so it is approved in advance.
       const link = this.hub.bridge?.(this);
@@ -301,7 +302,7 @@ export class CodexRuntime {
       } else {
         outcome = 'error';
         a.error = oneLine(err?.message || String(err), 240);
-        this.note(/login|auth|401|unauthorized/i.test(a.error) ? `Codex no tiene sesión en esta máquina. Inicia sesión con: codex login (${a.error})` : `Codex terminó con un error: ${a.error}`, 'error');
+        this.note(/login|auth|401|unauthorized/i.test(a.error) ? t('Codex is not signed in on this machine. Sign in with: codex login ({error})', { error: a.error }) : t('Codex ended with an error: {error}', { error: a.error }), 'error');
       }
     }
     this.finishTurn(outcome);
@@ -309,17 +310,17 @@ export class CodexRuntime {
 
   finishTurn(outcome) {
     const a = this.agent;
-    const t = this.turn;
+    const turn = this.turn;
     this.turn = null;
     this.abort = null;
     for (const item of this.loadItems()) {
-      if (item.kind === 'tool' && item.status === 'running') this.updateItem(item, { status: 'denied', result: outcome === 'interrupted' ? 'Interrumpido' : 'No terminó' });
+      if (item.kind === 'tool' && item.status === 'running') this.updateItem(item, { status: 'denied', result: outcome === 'interrupted' ? t('Interrupted') : t('Did not finish') });
     }
     this.byCodexId.clear();
     this.held.clear();
     this.reported.clear();
     if (outcome === 'interrupted') {
-      this.note('Interrumpido');
+      this.note(t('Interrupted'));
       // What was waiting behind the turn was meant for the work that just got cancelled.
       this.queue = [];
     } else {
@@ -331,7 +332,7 @@ export class CodexRuntime {
     this.phase = 'model';
     this.activity = '';
     a.turns = (a.turns || 0) + 1;
-    if (t) {
+    if (turn) {
       const lastAnswer = [...this.loadItems()].reverse().find((i) => i.kind === 'assistant')?.text || '';
       a.summary = outcome === 'ok' ? oneLine(lastAnswer, 160) : '';
       this.hub.logTurn(this, {
@@ -340,15 +341,15 @@ export class CodexRuntime {
         agentTitle: a.title,
         sessionId: a.sessionId,
         branch: a.worktree?.branch || '',
-        prompt: t.prompt,
+        prompt: turn.prompt,
         summary: a.summary,
         outcome,
-        files: [...t.files],
-        commands: t.commands,
+        files: [...turn.files],
+        commands: turn.commands,
         commits: [],
-        committed: !!t.committed,
+        committed: !!turn.committed,
         cwd: this.cwd(),
-        durationMs: Date.now() - t.startedAt,
+        durationMs: Date.now() - turn.startedAt,
         costUsd: 0,
       });
     }
@@ -376,7 +377,7 @@ export class CodexRuntime {
         return false;
       case 'turn.failed':
       case 'error': {
-        const why = oneLine(event.error?.message || event.message || 'Codex no pudo terminar el turno', 240);
+        const why = oneLine(event.error?.message || event.message || t('Codex could not finish the turn'), 240);
         a.error = why;
         this.note(why, 'error');
         return true;
@@ -451,7 +452,7 @@ export class CodexRuntime {
         this.activity = oneLine(`WebSearch ${item.query}`, 80);
         break;
       case 'todo_list':
-        upsert(item.id, { kind: 'tool', toolUseId: item.id, name: 'TodoWrite' }, { status: 'ok', input: { todos: (item.items || []).map((t) => ({ content: t.text, status: t.completed ? 'completed' : 'pending' })) } });
+        upsert(item.id, { kind: 'tool', toolUseId: item.id, name: 'TodoWrite' }, { status: 'ok', input: { todos: (item.items || []).map((todo) => ({ content: todo.text, status: todo.completed ? 'completed' : 'pending' })) } });
         break;
       case 'error':
         if (item.message) this.note(oneLine(item.message, 240), 'error');
@@ -465,7 +466,7 @@ export class CodexRuntime {
   interrupt() {
     if (!this.running || this.interrupting) return;
     this.interrupting = true;
-    this.activity = 'Interrumpiendo';
+    this.activity = t('Interrupting');
     this.hub.agentChanged(this);
     this.abort?.abort();
   }

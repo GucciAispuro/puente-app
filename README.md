@@ -1,70 +1,74 @@
 # Puente
 
-Consola para manejar agentes de Codex, Antigravity y Claude Code en una máquina y verlos desde cualquier dispositivo de tu tailnet. Puedes abrir carpetas de esa máquina como proyectos y coordinar varios agentes en ellas.
+English · [Español](README.es.md)
 
-## Qué hace
+A console for running Codex, Antigravity and Claude Code agents on one machine and watching them from any device on your tailnet. You can open folders on that machine as projects and coordinate several agents in them.
 
-- **Workspaces y proyectos.** Agrupa carpetas en workspaces y mueve proyectos entre ellos. Cada proyecto muestra su rama y cuántos archivos tiene con cambios.
-- **Cuentas de agentes.** Conecta ChatGPT para Codex y Google para Antigravity con las herramientas oficiales de cada proveedor. Los agentes de Claude corren con el Claude Code instalado en la máquina; configura la API de Anthropic en el entorno del servidor.
-- **Varios agentes sin pisarse.** Cada proyecto tiene un canal donde los agentes avisan qué toman; Puente rechaza lo que ya tiene otro y bloquea la edición de sus archivos.
-- **Varios agentes por proyecto**, cada uno con su avatar. El avatar cambia según lo que hace: piensa, trabaja, espera tu respuesta, terminó o se detuvo con un error.
-- **Resumen con bandeja.** Arriba, lo que te necesita: cada permiso o pregunta pendiente se responde ahí mismo, sin abrir al agente. Debajo, quién trabaja, quién terminó y quién está quieto.
-- **Oficina.** Los mismos agentes en una oficina en 3D: un cuarto por proyecto, un escritorio por agente, y lo que hace cada uno se ve en cómo se porta. Abajo está el detalle.
-- **Historial por proyecto.** Cada turno queda en una bitácora con lo que pediste, el resultado, los archivos, los commits, el tiempo y el costo. También lista todas las conversaciones de Claude Code en esa carpeta, las de Puente y las de la terminal, para reabrirlas. Con un interruptor, la bitácora se escribe además en `docs/bitacora.md` del repo.
-- **Animaciones.** Donde algo piensa, trabaja o carga hay un orbe animado que cambia según lo que hace el agente: pensar, buscar, escribir o correr un comando.
-- **Uso.** Un tablero con los tokens y el costo por modelo, por proyecto y por agente, de hoy, de la semana, del mes o de siempre, con una barra por hora o por día. Tocar un modelo o un proyecto deja solo su uso en toda la pantalla. Sale de `~/.puente/usage.jsonl`, donde Puente anota cada lectura; lo anterior a ese archivo se reconstruye de los totales de cada agente y se marca como aproximado.
-- **Por agente:** ventana de contexto (con desglose), costo acumulado, botón de compactar, botón de interrumpir (o `Esc`), y selector de modelo, effort y modo de permisos que aplican en vivo.
-- **Permisos en la interfaz.** Cada edición o comando que requiere permiso aparece como tarjeta con su diff o comando: permitir, permitir siempre o rechazar con una nota. También responde preguntas del agente y aprueba planes.
-- **Sesiones de la terminal.** Reanuda en Puente una sesión que empezaste con `claude`, o copia el comando para seguir en la terminal una que empezaste aquí.
-- **Worktrees.** Lanza un agente en su propia rama y carpeta para que varios trabajen el mismo repo sin pisarse.
-- **Archivar.** Un agente archivado sale de la lista y queda en el historial, de donde se puede restaurar.
-- **Conversación legible.** Las herramientas seguidas se pliegan en una línea («Leyó 4 archivos, editó 2, corrió 1 comando») que se abre si quieres el detalle.
-- **Enlaces a archivos.** En los mensajes, toca una imagen enlazada de la máquina anfitriona para verla dentro del chat. Los demás archivos del enlace se pueden descargar también desde el teléfono.
-- **Barra lateral corta.** Solo los proyectos con agentes o fijados; el resto queda bajo «Todos los proyectos».
-- **Cambios.** El diff de lo que hay sin commit en el proyecto o en el worktree del agente, archivo por archivo, con un botón para pedirle el commit.
-- **Imágenes y archivos.** Pega, arrastra o adjunta capturas en el mensaje; desde el teléfono, fotos. También cualquier otro archivo, con el clip, arrastrándolo o pegándolo: Markdown, texto, CSV, JSON, código, PDF, Word y lo que sea. Cada archivo se guarda en `~/.puente/uploads` y al agente le llega su ruta para que lo lea con sus propias herramientas (Claude Code abre los PDF directamente). Los de texto de hasta 100 KB van además completos dentro del mensaje, y de un `.docx` va su texto, sin formato, para que el agente no tenga que abrir nada. Para otros formatos (Excel, PowerPoint, un zip) el agente usa sus comandos, y en «Pedir permiso» te preguntará antes de correrlos. Hasta 8 archivos por mensaje, 20 MB cada uno y 30 MB entre todos. En la conversación quedan como fichas que se descargan; Puente nunca abre un archivo adjunto en su propia página. El chat de Hermes sigue aceptando solo imágenes.
-- **Comandos y skills.** Escribe `/` y elige de la lista de comandos de Claude Code.
-- **Buscar** con `⌘K`: salta a cualquier agente, lanza uno nuevo en un proyecto o cambia de workspace.
-- **Recientes.** Al agregar un proyecto, las carpetas donde ya usaste Claude Code aparecen primero.
-- **Buscar una carpeta por nombre.** En «Agregar proyecto», la pestaña «Buscar» encuentra el proyecto cuando solo recuerdas cómo se llama: por el nombre de la carpeta, por el del repositorio del que se clonó (`dueño/nombre`), o por el de una carpeta que tenga dentro, y en ese caso ofrece el repositorio que la contiene. Muestra la rama de cada uno y un clic lo agrega. Busca en tu carpeta personal y en donde viven los proyectos que ya están en Puente, hasta seis niveles de profundidad y dos dentro de cada repositorio, sin entrar a `node_modules`, carpetas ocultas ni las del sistema; otros discos no los recorre, para eso está «Explorar». Solo lee nombres de carpetas y, de cada repositorio, su rama y su origen: ningún archivo del proyecto. Lo que encuentra se guarda dos minutos, así que una carpeta recién creada puede tardar eso en aparecer.
-- **Proyecto nuevo.** Desde «Agregar proyecto» crea una carpeta que no existe, la inicia como repositorio git y abre un agente en ella, también desde el teléfono.
-- **Máquina.** El estado de la computadora donde corre Puente, una terminal real y sus archivos, desde el navegador o el teléfono. Abajo está el detalle.
-- **Otros agentes.** Si la máquina tiene Hermes o Grok Bot, aparecen junto a los agentes de Claude Code con su estado. Abajo está qué se puede hacer con cada uno.
-- **MCP.** Otros agentes de la máquina pueden mandarle trabajo a tus agentes, sin poder aprobar nada por ti. Abajo está el detalle.
-- **Acceso desde tu tailnet** con un botón: activa Tailscale Serve y muestra la dirección y un código QR.
-- Abrir el proyecto en tu editor, la terminal o la carpeta (cuando estás en la misma máquina).
-- Avisos cuando un agente termina o te necesita, tema claro y oscuro, y diseño para teléfono; en el teléfono se puede agregar a la pantalla de inicio.
+## What it does
 
-## Requisitos
+- **Workspaces and projects.** Group folders into workspaces and move projects between them. Each project shows its branch and how many files have changes.
+- **Agent accounts.** Connect ChatGPT for Codex and Google for Antigravity with each provider's official tools. Claude agents run on the Claude Code installed on the machine; set up the Anthropic API in the server's environment.
+- **Several agents without stepping on each other.** Each project has a channel where agents announce what they are claiming; Puente rejects a claim on something another agent already holds and blocks edits to that agent's files.
+- **Several agents per project**, each with its own avatar. The avatar changes with what the agent is doing: thinking, working, waiting for your answer, done, or stopped with an error.
+- **Overview with an inbox.** At the top, what needs you: every pending permission or question is answered right there, without opening the agent. Below, who is working, who is done and who is idle.
+- **Office.** The same agents in a 3D office: one room per project, one desk per agent, and what each one is doing shows in how it behaves. Details are below.
+- **History per project.** Every turn is recorded in a log with what you asked, the result, the files, the commits, the time and the cost. It also lists every Claude Code conversation in that folder, Puente's and the terminal's, so you can reopen them. With a switch, the log is also written to `docs/bitacora.md` in the repo.
+- **Animations.** Wherever something is thinking, working or loading there is an animated orb that changes with what the agent is doing: thinking, searching, writing or running a command.
+- **Usage.** A dashboard with tokens and cost by model, by project and by agent, for today, the week, the month or all time, with one bar per hour or per day. Tapping a model or a project leaves only its usage across the whole screen. It comes from `~/.puente/usage.jsonl`, where Puente records every reading; anything from before that file is reconstructed from each agent's totals and marked as approximate.
+- **Per agent:** context window (with a breakdown), accumulated cost, a compact button, an interrupt button (or `Esc`), and model, effort and permission-mode selectors that apply live.
+- **Permissions in the interface.** Every edit or command that needs permission appears as a card with its diff or command: allow, always allow, or deny with a note. It is also where you answer the agent's questions and approve plans.
+- **Terminal sessions.** Resume in Puente a session you started with `claude`, or copy the command to continue in the terminal one you started here.
+- **Worktrees.** Start an agent on its own branch and folder so several can work on the same repo without stepping on each other.
+- **Archive.** An archived agent leaves the list and stays in the history, from where it can be restored.
+- **Readable conversation.** Consecutive tool calls fold into one line ("Read 4 files, edited 2 files, ran 1 command") that opens if you want the detail.
+- **File links.** In messages, tap a linked image from the host machine to view it inside the chat. Other linked files can be downloaded, from the phone too.
+- **Short sidebar.** Only the projects with agents or pinned; the rest sit under "All projects".
+- **Changes.** The diff of what is uncommitted in the project or in the agent's worktree, file by file, with a button to ask the agent to commit.
+- **Images and files.** Paste, drag or attach screenshots to the message; from the phone, photos. Any other file too, with the paperclip, by dragging it or by pasting it: Markdown, text, CSV, JSON, code, PDF, Word and anything else. Each file is saved in `~/.puente/uploads` and the agent gets its path so it can read it with its own tools (Claude Code opens PDFs directly). Text files of up to 100 KB also go in full inside the message, and a `.docx` contributes its text, without formatting, so the agent does not have to open anything. For other formats (Excel, PowerPoint, a zip) the agent uses its own commands, and in "Ask permission" it will ask you before running them. Up to 8 files per message, 20 MB each and 30 MB in total. In the conversation they remain as chips you can download; Puente never opens an attached file in its own page. The Hermes chat still accepts only images.
+- **Commands and skills.** Type `/` and pick from the list of Claude Code commands.
+- **Search** with `⌘K`: jump to any agent, start a new one in a project, or switch workspace.
+- **Recent.** When you add a project, the folders where you have already used Claude Code come first.
+- **Find a folder by name.** In "Add project", the "Search" tab finds the project when all you remember is what it is called: by the folder's name, by the name of the repository it was cloned from (`owner/name`), or by the name of a folder inside it, in which case it offers the repository that contains it. It shows each one's branch, and one click adds it. It searches your home folder and the places where the projects already in Puente live, up to six levels deep and two inside each repository, without entering `node_modules`, hidden folders or system folders; it does not walk other disks, which is what "Browse" is for. It only reads folder names and, for each repository, its branch and its origin: no project file. What it finds is kept for two minutes, so a folder you just created may take that long to show up.
+- **New project.** From "Add project", create a folder that does not exist yet, initialize it as a git repository and open an agent in it, from the phone too.
+- **Clone from GitHub.** In "Add project", the "GitHub" tab lists the repositories of your account, most recent first, and brings the one you choose to the machine: it clones it into the folder you indicate and opens an agent in it, from the phone too. Those already cloned on the machine say so, and one click adds that folder instead of making another copy. For someone else's repository, type `owner/name` or paste its address. It uses the GitHub program (`gh`) with the session the machine already has (`gh auth login`); Puente stores no token. The list is kept for one minute and brings up to 400 repositories from your account, without those of organizations, which you clone by typing them. A clone that fails leaves nothing half done, and one that runs past fifteen minutes is canceled.
+- **Machine.** The state of the computer where Puente runs, a real terminal and its files, from the browser or the phone. Details are below.
+- **Other agents.** If the machine has Hermes or Grok Bot, they appear next to the Claude Code agents with their status. What you can do with each one is described below.
+- **AI Micro.** A macropad (a clone of the Codex Micro) with one key per project that lights up according to what its agents are doing, and keys, a knob and a joystick to approve, deny, interrupt, switch agent or change effort. It is off by default; how to turn it on is in `docs/micro.md`.
+- **MCP.** Other agents on the machine can send work to your agents, without being able to approve anything for you. Details are below.
+- **Access from your tailnet** with one button: it turns on Tailscale Serve and shows the address and a QR code.
+- Open the project in your editor, the terminal or the folder (when you are on the same machine).
+- Notifications when an agent finishes or needs you, light and dark themes, and a layout for phones; on the phone it can be added to the home screen.
 
-- Node 20 o superior
-- Para enviar mensajes a un agente, configura al menos un proveedor en esa máquina. Consulta [Cuentas de agentes](#cuentas-de-agentes).
-- Tailscale, si lo vas a abrir desde otros dispositivos
+## Requirements
 
-## App de escritorio
+- Node 20 or later
+- To send messages to an agent, set up at least one provider on that machine. See [Agent accounts](#agent-accounts).
+- Tailscale, if you are going to open it from other devices
+
+## Desktop app
 
 ```bash
 npm install
 npm run dist -- --publish never
 ```
 
-Deja `Puente.app` en `release/mac-arm64/` (en Windows y Linux, el instalador de esa plataforma). Arrástrala a Aplicaciones.
+This leaves `Puente.app` in `release/mac-arm64/` (on Windows and Linux, that platform's installer). Drag it to Applications.
 
-Para revisar qué lleva un paquete antes de distribuirlo, ejecuta `node docs/release/distribution/check-artifact.mjs` con la ruta de la carpeta `app` del paquete (en macOS, `Puente.app/Contents/Resources/app`).
+To check what a package contains before distributing it, run `node docs/release/distribution/check-artifact.mjs` with the path to the package's `app` folder (on macOS, `Puente.app/Contents/Resources/app`).
 
-La app lleva el servidor dentro. Al cerrar la ventana sigue viva en la barra de menús, así los agentes siguen trabajando y la dirección de tu tailnet sigue respondiendo; se cierra de verdad con «Salir de Puente». Desde el menú de la barra o el panel de tailnet puedes hacer que abra al iniciar sesión.
+The app carries the server inside. When you close the window it stays alive in the menu bar, so the agents keep working and your tailnet address keeps answering; it really quits with "Quit Puente". From the menu-bar menu or the tailnet panel you can make it open at login.
 
-La app no está firmada con un certificado de Apple. En la máquina donde la compilas abre sin avisos; si la copias a otra Mac, macOS pedirá confirmarla en Ajustes, o compílala ahí.
+The app is not signed with an Apple certificate. On the machine where you build it, it opens without warnings; if you copy it to another Mac, macOS will ask you to confirm it in Settings, or build it there.
 
-Para probarla sin empaquetar:
+To try it without packaging:
 
 ```bash
 npm run app
 ```
 
-## Solo el servidor
+## Server only
 
-Si prefieres no usar la app, por ejemplo en un servidor sin pantalla:
+If you would rather not use the app, for example on a headless server:
 
 ```bash
 npm install
@@ -72,228 +76,228 @@ npm run build
 npm start
 ```
 
-Abre `http://localhost:4517`. La app y el servidor usan el mismo puerto y los mismos datos, así que corre uno u otro.
+Open `http://localhost:4517`. The app and the server use the same port and the same data, so run one or the other.
 
-## Abrirlo en tu tailnet
+## Opening it on your tailnet
 
-Puente escucha solo en `127.0.0.1`. La forma recomendada de exponerlo es con Tailscale Serve, que le pone HTTPS y lo deja visible solo dentro de tu tailnet. En la interfaz está en el botón de antena de la barra lateral: «Activar acceso» lo configura y te da la dirección y el QR. Hace lo mismo que este comando:
+Puente listens only on `127.0.0.1`. The recommended way to expose it is Tailscale Serve, which gives it HTTPS and makes it visible only inside your tailnet. In the interface it is behind the antenna button in the sidebar: "Turn on access" sets it up and gives you the address and the QR code. It does the same as this command:
 
 ```bash
 tailscale serve --bg 4517
 ```
 
-Queda en `https://<nombre-de-la-máquina>.<tu-tailnet>.ts.net`. Con HTTPS también funcionan los avisos, incluidos los del teléfono.
+It ends up at `https://<machine-name>.<your-tailnet>.ts.net`. With HTTPS, notifications work too, including those on the phone.
 
-Si prefieres escuchar directo en la red, ponle un token:
+If you prefer to listen directly on the network, give it a token:
 
 ```bash
-PUENTE_HOST=0.0.0.0 PUENTE_TOKEN=un-token-largo npm start
+PUENTE_HOST=0.0.0.0 PUENTE_TOKEN=a-long-token npm start
 ```
 
-y abre una vez `http://<ip-de-tailscale>:4517/?token=un-token-largo` en cada dispositivo.
+and open `http://<tailscale-ip>:4517/?token=a-long-token` once on each device.
 
-## En el teléfono
+## On the phone
 
-Puente se usa igual desde el teléfono, con lo que cambia cuando se maneja con el pulgar:
+Puente works the same from the phone, with the changes that matter when you drive it with your thumb:
 
-- **Barra inferior** con «Resumen», «Oficina», «Agentes», «Buscar» y «Máquina». Dentro de una conversación no aparece: ahí abajo va la caja de escritura.
-- **Deslizar** desde la orilla izquierda abre la lista de proyectos y agentes; deslizarla hacia la izquierda la cierra.
-- **Menús y confirmaciones suben desde abajo**, como hojas, con opciones de 48 px. Un diálogo con caja de texto se queda centrado para no quedar bajo el teclado.
-- **Toques**: los botones pequeños responden en un área de 44 px, lo que se presiona cede un poco, y las cajas de texto usan 16 px para que iOS no acerque la pantalla.
-- **Movimiento**: cada pantalla entra con una transición corta, las tarjetas y los asientos del tablero llegan en cascada, y lo nuevo en una conversación sube a su lugar. Con «Reducir movimiento» activado en el sistema, todo eso se apaga.
+- **Bottom bar** with "Overview", "Office", "Agents", "Search" and "Machine". It does not appear inside a conversation: the message box goes there instead.
+- **Swiping** from the left edge opens the list of projects and agents; swiping it to the left closes it.
+- **Menus and confirmations rise from the bottom**, as sheets, with 48 px options. A dialog with a text box stays centered so it does not end up under the keyboard.
+- **Touch**: small buttons respond over a 44 px area, whatever you press gives a little, and text boxes use 16 px so iOS does not zoom the screen.
+- **Motion**: each screen enters with a short transition, the cards and the seats on the board arrive in a cascade, and anything new in a conversation slides up into place. With "Reduce motion" turned on in the system, all of that is switched off.
 
-## La oficina
+## The office
 
-«Oficina», en la barra lateral y en la barra inferior del teléfono, muestra a los agentes del workspace en un piso en 3D. Cada proyecto con agentes es un cuarto con su color, su tapete, su ventana y un letrero con su nombre. Cada agente tiene su escritorio y es el mismo personaje de su avatar (forma, color, cara, sombrero, lentes, audífonos y moño; el pelo no se dibuja en 3D). El nombre lo sigue y se encoge a un punto del color de su estado cuando taparía la cara de otro agente.
+"Office", in the sidebar and in the phone's bottom bar, shows the workspace's agents on a 3D floor. Every project with agents is a room with its own color, its rug, its window and a sign with its name. Each agent has its desk and is the same character as its avatar (shape, color, face, hat, glasses, headphones and bow tie; hair is not drawn in 3D). Its name follows it and shrinks to a dot in the color of its status when it would cover another agent's face.
 
-Lo que hace cada uno se ve sin leer nada:
+What each one is doing can be seen without reading anything:
 
-| Estado | Cómo se ve |
+| Status | What it looks like |
 | --- | --- |
-| Trabajando | Sentado, tecleando; teclea más rápido mientras más escribe, y le salen símbolos de código |
-| Pensando | Recargado, la mano en la barbilla, mirando hacia arriba, con «…» |
-| Te necesita | De pie junto a su escritorio, volteando hacia ti, con cara de apuro, la mano levantada y un «?» ámbar |
-| Listo | Volteado hacia ti, contento, enseñando una palomita verde |
-| Se detuvo | Agachado sobre el escritorio, con un «!» rojo |
-| Quieto | No hace nada de trabajo, y se nota: según su temperamento duerme, ve el teléfono, gira en la silla, se estira, se asoma a la pantalla del vecino, va por agua o se para a platicar con otro del mismo cuarto |
+| Working | Seated, typing; it types faster the more it writes, and code symbols float out |
+| Thinking | Leaning back, hand on its chin, looking up, with "…" |
+| Needs you | Standing next to its desk, turned toward you, looking worried, hand raised and an amber "?" |
+| Done | Turned toward you, happy, showing a green check mark |
+| Stopped | Slumped over the desk, with a red "!" |
+| Idle | Not doing any work, and it shows: depending on its temperament it sleeps, looks at its phone, spins in its chair, stretches, peeks at its neighbor's screen, goes for water, or gets up to chat with another agent in the same room |
 
-El temperamento (dormilón, sociable, inquieto, curioso, tranquilo o distraído) sale del agente y no cambia, como su cara. El monitor de cada escritorio muestra lo mismo (código que corre al trabajar, puntos al pensar, un aviso ámbar, una palomita o un tache) y su lámpara se enciende mientras el agente está activo, así que se distinguen también de lejos.
+The temperament (sleepy, sociable, restless, curious, calm or distracted) comes from the agent and does not change, like its face. The monitor on each desk shows the same thing (code scrolling while working, dots while thinking, an amber alert, a check mark or a cross) and its lamp is on while the agent is active, so they can be told apart from a distance too.
 
-- **Un toque** en un agente abre una burbuja con lo último: lo que pide si te espera, lo que está haciendo si trabaja, su error, su resumen o lo último que dijo. La burbuja no marca al agente como visto.
-- Al pasar el cursor el agente voltea y saluda; las plantas y el garrafón también responden a un toque.
-- **Otro toque** en el mismo agente (o el botón de la burbuja) abre su conversación.
-- **Desde la oficina no se aprueba nada.** Un permiso se contesta en la conversación o en la bandeja del Resumen, donde se ve completo lo que pide.
-- **Moverse**: arrastrar desplaza, la rueda o el pellizco acerca, el clic derecho o dos dedos giran. «Centrar» vuelve a mostrar todo el piso.
-- Con «Reducir movimiento» activado nadie pasea ni rebota: cada quien se queda en la postura de su estado.
-- Solo aparecen los agentes de esta máquina que no están archivados. Los de otras máquinas, Hermes y Grok Bot no están en la oficina.
+- **One tap** on an agent opens a bubble with the latest: what it is asking if it is waiting for you, what it is doing if it is working, its error, its summary or the last thing it said. The bubble does not mark the agent as seen.
+- On hover the agent turns and waves; the plants and the water cooler also respond to a tap.
+- **Another tap** on the same agent (or the button in the bubble) opens its conversation.
+- **Nothing is approved from the office.** A permission is answered in the conversation or in the Overview inbox, where what it asks for is shown in full.
+- **Moving around**: dragging pans, the wheel or a pinch zooms, right-click or two fingers rotate. "Center" shows the whole floor again.
+- With "Reduce motion" turned on, nobody wanders or bounces: everyone stays in the pose of their status.
+- Only this machine's agents that are not archived appear. Those on other machines, Hermes and Grok Bot are not in the office.
 
-Se dibuja con [Three.js](https://threejs.org). El código se carga al abrir la vista. Los personajes se construyen a partir de las formas de `bot-avatars` (`web/src/office/plush.ts`) y el piso está en `web/src/office/world.ts`.
+It is drawn with [Three.js](https://threejs.org). The code is loaded when the view opens. The characters are built from the shapes of `bot-avatars` (`web/src/office/plush.ts`) and the floor is in `web/src/office/world.ts`.
 
-## Varios agentes en un proyecto: el canal
+## Several agents in one project: the channel
 
-Un proyecto puede tener todos los agentes que quieras, de Claude Code y de Codex, en la misma carpeta o cada uno en su worktree. Para que no trabajen dos en lo mismo, cada proyecto tiene un **canal**.
+A project can have as many agents as you like, Claude Code and Codex, in the same folder or each in its own worktree. So that no two of them work on the same thing, each project has a **channel**.
 
-- **Tomar y liberar.** Antes de cambiar archivos, un agente avisa qué va a hacer y qué rutas toca (un archivo, una carpeta o un patrón como `src/auth/**`). Si otro agente ya tiene algo que se traslapa, Puente rechaza la toma y le dice quién lo tiene. Al terminar, lo libera.
-- **Bloqueo de ediciones.** Un agente de Claude Code no puede editar un archivo que tiene otro: Puente detiene la edición antes de que ocurra, en cualquier modo de permisos. Tampoco puede editar un archivo que otro agente de la misma carpeta está cambiando en ese momento, aunque nadie lo haya tomado.
-- **Avisos.** Los agentes dejan notas cortas en el canal cuando cambian algo de lo que otros dependen, y tú puedes escribirles a todos a la vez. Cada agente ve lo nuevo, y quién tiene qué, al empezar su siguiente turno.
-- **El tablero.** Cada proyecto con agentes tiene su «Tablero» en la barra lateral (también en el botón «Tablero» del agente y en el menú «⋯» del proyecto). Arriba están los agentes en juego, cada uno con su avatar, lo que hace en ese momento y lo que tiene tomado; los arcos entre ellos muestran quién le habló a quién en los últimos minutos, y en línea punteada a quién detuvo Puente para que no pisara a otro. Abajo queda todo lo que se escriben: avisos, tomas, liberaciones y bloqueos. Desde ahí les escribes a todos y liberas lo que un agente dejó tomado. Archivar o eliminar un agente libera lo suyo.
+- **Claim and release.** Before changing files, an agent announces what it is going to do and which paths it touches (a file, a folder or a pattern such as `src/auth/**`). If another agent already holds something that overlaps, Puente rejects the claim and tells it who has it. When it is done, it releases it.
+- **Edit blocking.** A Claude Code agent cannot edit a file another agent holds: Puente stops the edit before it happens, in any permission mode. Nor can it edit a file that another agent in the same folder is changing at that moment, even if nobody has claimed it.
+- **Notices.** Agents leave short notes in the channel when they change something others depend on, and you can write to all of them at once. Each agent sees what is new, and who has what, at the start of its next turn.
+- **The board.** Every project with agents has its "Board" in the sidebar (also on the agent's "Board" button and in the project's "⋯" menu). At the top are the agents in play, each with its avatar, what it is doing right now and what it has claimed; the arcs between them show who talked to whom in the last few minutes, and a dotted line shows whom Puente stopped so it would not step on another. Below is everything they write to each other: notices, claims, releases and blocks. From there you write to all of them and release what an agent left claimed. Archiving or deleting an agent releases what it held.
 
-Sus límites, para no darlos por hechos:
+Its limits, so that they are not taken for granted:
 
-- El bloqueo cubre las herramientas de edición de Claude Code. Un cambio hecho por un comando de terminal (`sed`, un script) no pasa por ahí.
-- Codex no se puede detener antes de editar. Recibe los mismos avisos y las mismas herramientas, y si cambia un archivo que tiene otro, queda una advertencia en el canal para ti y para ambos agentes. Solo se detecta cuando Codex edita con su herramienta de parches, no por un comando.
-- Los avisos no despiertan a un agente quieto: los lee cuando le escribes.
-- Lo tomado no caduca solo. Si un agente no liberó, lo liberas tú desde el canal.
-- Los avisos de otros agentes son información, no órdenes: a cada agente se le dice que solo tú diriges su trabajo. Por el MCP de Puente no se puede escribir en el canal ni liberar nada.
+- The blocking covers Claude Code's editing tools. A change made by a terminal command (`sed`, a script) does not go through it.
+- Codex cannot be stopped before it edits. It receives the same notices and the same tools, and if it changes a file another agent holds, a warning is left in the channel for you and for both agents. This is only detected when Codex edits with its patch tool, not through a command.
+- Notices do not wake an idle agent: it reads them when you write to it.
+- Claims do not expire on their own. If an agent did not release, you release it from the channel.
+- Notices from other agents are information, not orders: each agent is told that only you direct its work. Through Puente's MCP nobody can write in the channel or release anything.
 
-## Cuentas de agentes
+## Agent accounts
 
-En Resumen, elige **Conectar una cuenta**. Si ya tienes proyectos, abre **Cuentas de agentes** al pie de la barra lateral. El panel comprueba las sesiones de Codex y Antigravity en la máquina donde corre Puente. Desde la app de escritorio puedes abrir el inicio de sesión oficial del proveedor. Desde el navegador también puedes copiar el comando para ejecutarlo en la máquina anfitriona. Luego agrega un proyecto y selecciona un motor en «Con» antes de enviar el primer mensaje.
+In Overview, choose **Connect an account**. If you already have projects, open **Agent accounts** at the foot of the sidebar. The panel checks the Codex and Antigravity sessions on the machine where Puente runs. From the desktop app you can open the provider's official sign-in. From the browser you can also copy the command to run it on the host machine. Then add a project and select an engine in "With" before sending the first message.
 
-| Motor | Cuenta | Configuración |
+| Engine | Account | Setup |
 | --- | --- | --- |
-| Codex | Cuenta de ChatGPT con acceso a Codex | Instala [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) y ejecuta `codex login`. |
-| Antigravity | Cuenta de Google con acceso a Antigravity | Instala [Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli) y ejecuta `agy login`. |
-| Claude Agent | Anthropic API, con facturación por uso | Instala [Claude Code](https://code.claude.com/docs/en/setup) y configura `ANTHROPIC_API_KEY` en el entorno que inicia Puente. [Guía del Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview#get-started). |
+| Codex | ChatGPT account with access to Codex | Install [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) and run `codex login`. |
+| Antigravity | Google account with access to Antigravity | Install [Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli) and run `agy login`. |
+| Claude Agent | Anthropic API, billed by usage | Install [Claude Code](https://code.claude.com/docs/en/setup) and set `ANTHROPIC_API_KEY` in the environment that starts Puente. [Agent SDK guide](https://code.claude.com/docs/en/agent-sdk/overview#get-started). |
 
-Las herramientas de Codex y Antigravity conservan sus propias credenciales. El panel solo recibe el resultado de la comprobación.
+The Codex and Antigravity tools keep their own credentials. The panel only receives the result of the check.
 
-«Claude Agent» es como Puente llama a los agentes que corren sobre Claude Code, de Anthropic. La app de escritorio no trae Claude Code dentro: usa el que está instalado en la máquina, sin modificarlo, y el panel avisa si falta. Al correr desde el código fuente, `npm install` baja la copia que acompaña al Agent SDK y Puente usa esa. Anthropic exige autorización para ofrecer autenticación de Claude.ai o enrutar suscripciones de consumo mediante el Agent SDK de un producto de terceros. [Política de Anthropic](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use).
+"Claude Agent" is what Puente calls the agents that run on Claude Code, by Anthropic. The desktop app does not bundle Claude Code: it uses the one installed on the machine, without modifying it, and the panel tells you if it is missing. When running from source, `npm install` downloads the copy that comes with the Agent SDK and Puente uses that one. Anthropic requires authorization to offer Claude.ai authentication or to route consumer subscriptions through the Agent SDK in a third-party product. [Anthropic's policy](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use).
 
-**Elegir con cuál.** Un agente nuevo trae en su barra de escritura el selector «Con», para elegir Claude Agent, Codex o Antigravity antes del primer mensaje. Después sigue ahí para **cambiar de motor a media conversación** (por ejemplo, cuando se acaba la cuota de uno): la conversación se queda en el mismo agente, el motor nuevo empieza sin memoria y Puente le pasa lo que se habló y se hizo junto con tu siguiente mensaje (si es muy largo, el principio y lo último, y el resto en un archivo que puede leer). Hay que interrumpir al agente antes de cambiarlo. Si vuelves a un motor que ya usó, retoma su propia sesión y solo recibe lo que pasó mientras tanto. Cada proveedor aplica el consumo según la cuenta configurada. Se pueden marcar varios: el agente trabaja con uno y, al enviar el primer mensaje, Puente crea junto a él un agente por cada uno de los otros y les manda el mismo mensaje con sus adjuntos. Cada uno lleva su propia conversación, con el modelo y el modo que usaste la última vez con ese motor; si el agente está en un worktree, los demás reciben uno propio. También se puede crear directo desde el menú «⋯» del proyecto o del agente, con «Nuevo agente de Codex» o «Nuevo agente de Antigravity».
+**Choosing which one.** A new agent has the "With" selector in its message bar, to choose Claude Agent, Codex or Antigravity before the first message. Afterwards it stays there to **switch engines mid-conversation** (for example, when one's quota runs out): the conversation stays in the same agent, the new engine starts with no memory, and Puente passes it what was said and done along with your next message (if it is very long, the beginning and the most recent part, and the rest in a file it can read). You have to interrupt the agent before switching it. If you go back to an engine it has already used, it picks up its own session and only receives what happened in the meantime. Each provider applies usage according to the configured account. Several can be ticked: the agent works with one and, when you send the first message, Puente creates next to it one agent for each of the others and sends them the same message with its attachments. Each one keeps its own conversation, with the model and the mode you last used with that engine; if the agent is in a worktree, the others get one of their own. One can also be created directly from the "⋯" menu of the project or the agent, with "New Codex agent" or "New Antigravity agent".
 
-**Ver el consumo por motor.** El pie de la barra lateral muestra los tokens y el importe por motor. Para Claude Code usa el importe que reporta el SDK y muestra la cuota cuando está disponible. Para Codex y Antigravity calcula un estimado a precios de API. Las consultas entre motores aparecen en la conversación.
+**Seeing usage per engine.** The foot of the sidebar shows the tokens and the amount per engine. For Claude Code it uses the amount the SDK reports and shows the quota when it is available. For Codex and Antigravity it calculates an estimate at API prices. Consultations between engines appear in the conversation.
 
-**Usar los dos en un mismo agente.** Si se lo pides en el mensaje, un agente le pasa trabajo al otro motor:
+**Using both in one agent.** If you ask for it in the message, an agent hands work to the other engine:
 
-- Un agente de Claude Code tiene la herramienta `codex`: le entrega una tarea a Codex en la misma carpeta. Pasa por la tarjeta de permiso como cualquier otra herramienta, que muestra la tarea, si Codex podrá editar archivos o solo leer, y con qué modelo.
-- Puedes decirle qué modelo de Codex usar y con cuánto esfuerzo, por ejemplo: «usa Fable para planear y pásale la implementación a Codex con Terra, esfuerzo alto». Basta el nombre de la familia («terra», «astra»): Puente lo resuelve al más nuevo de esa familia. Si no dices nada, Codex usa su modelo por defecto. El modelo que orquesta es el del agente, en su selector «Modelo».
-- Un agente de Codex tiene la herramienta `claude`: le pide a Claude Code una segunda opinión. Como Codex no puede pedirte permiso, esa consulta solo lee archivos; no edita ni ejecuta nada.
+- A Claude Code agent has the `codex` tool: it hands a task to Codex in the same folder. It goes through the permission card like any other tool, which shows the task, whether Codex will be able to edit files or only read, and with which model.
+- You can tell it which Codex model to use and with how much effort, for example: "use Fable to plan and hand the implementation to Codex with Terra, high effort". The family name is enough ("terra", "astra"): Puente resolves it to the newest in that family. If you say nothing, Codex uses its default model. The model that orchestrates is the agent's, in its "Model" selector.
+- A Codex agent has the `claude` tool: it asks Claude Code for a second opinion. Since Codex cannot ask you for permission, that consultation only reads files; it does not edit or run anything.
 
-Ninguno conoce la conversación del otro: el agente le escribe lo que necesita saber. Cada consulta a Claude arranca una sesión aparte, así que la primera carga todo tu contexto de Claude Code y cuesta como un primer turno.
+Neither knows the other's conversation: the agent writes what the other needs to know. Each consultation to Claude starts a separate session, so the first one loads all your Claude Code context and costs as much as a first turn.
 
-Un agente de Codex se maneja igual que los demás (conversación, interrumpir, historial, avisos), con estas diferencias, que vienen de Codex y no de Puente:
+A Codex agent is handled like the others (conversation, interrupt, history, notifications), with these differences, which come from Codex and not from Puente:
 
-- **No pregunta antes de cada acción.** Manejado así, Codex no puede detenerse a pedirte permiso. Lo que puede hacer se fija por agente con el selector «Modo»: «Solo lectura», «Editar el proyecto» (edita y ejecuta dentro de la carpeta, aislado y sin red; es el modo inicial) o «Acceso total», que pide confirmación y nunca se hereda.
-- **Uso por turno.** Codex reporta los tokens. El proveedor aplica el consumo a tu plan de ChatGPT o a la cuenta de API según el método de autenticación. [Autenticación de Codex](https://learn.chatgpt.com/docs/codex/auth).
-- **Modelo.** Usa el que Codex tenga configurado, o el que elijas en «Modelo». La lista es la que el propio Codex guardó para tu cuenta la última vez que se abrió (`~/.codex/models_cache.json`); si ese archivo no está, queda el modelo por defecto y «Otro modelo» para escribir el nombre.
+- **It does not ask before each action.** Driven this way, Codex cannot stop to ask you for permission. What it may do is set per agent with the "Mode" selector: "Read only", "Edit the project" (it edits and runs inside the folder, sandboxed and without network; it is the initial mode) or "Full access", which asks for confirmation and is never inherited.
+- **Usage per turn.** Codex reports the tokens. The provider applies the usage to your ChatGPT plan or to the API account, depending on the authentication method. [Codex authentication](https://learn.chatgpt.com/docs/codex/auth).
+- **Model.** It uses the one Codex has configured, or the one you choose in "Model". The list is the one Codex itself saved for your account the last time it was opened (`~/.codex/models_cache.json`); if that file is not there, what remains is the default model and "Another model" to type the name.
 
-Si usas Puente desde el repositorio (`npm start`), trae su propia copia de Codex y solo falta iniciar sesión: `npx codex login`. La app de escritorio de macOS no incluye esa copia, que pesa varios cientos de MB, y usa el Codex que ya tengas instalado.
+If you use Puente from the repository (`npm start`), it brings its own copy of Codex and all that is left is to sign in: `npx codex login`. The macOS desktop app does not include that copy, which weighs several hundred MB, and uses the Codex you already have installed.
 
-### Agentes de Antigravity (Gemini)
+### Antigravity agents (Gemini)
 
-Puente usa Antigravity CLI (`agy`) en la máquina anfitriona y se comunica por Agent Client Protocol (`agy acp`). Autentícate con `agy login`. Las cuotas dependen de tu cuenta y el acceso a modelos en clientes ACP de terceros lo decide Google. [Documentación de ACP](https://antigravity.google/docs/ide/extensions/acp/).
+Puente uses Antigravity CLI (`agy`) on the host machine and talks to it over the Agent Client Protocol (`agy acp`). Authenticate with `agy login`. Quotas depend on your account, and access to models from third-party ACP clients is decided by Google. [ACP documentation](https://antigravity.google/docs/ide/extensions/acp/).
 
-- **Pregunta antes de cada acción**, como Claude Code. En «Pedir permiso» cada edición y cada comando llegan como tarjeta, con el diff o el comando, y tú permites o rechazas. Rechazar detiene el turno. Los demás modos son los de Antigravity: «Aceptar ediciones», «Automático» y «Plan». «Sin permisos» lo agrega Puente: Antigravity trabaja en «Automático» y Puente contesta que sí a todo lo que aún pregunte, sin tarjeta; pide confirmación al activarlo y un agente nuevo nunca lo hereda. Lo único que sigue rechazando es editar un archivo que otro agente tiene tomado.
-- **Modelos.** El selector muestra lo que `agy models` devuelve. El proveedor comprueba la disponibilidad al iniciar el turno. El selector «Effort» ajusta el nivel de razonamiento.
-- **Uso por turno.** Antigravity reporta tokens. Puente estima el importe a precios de API de Google. La cuota y la facturación dependen de la cuenta y la configuración de Antigravity. [Planes de Antigravity](https://antigravity.google/docs/plans/).
-- **Nombra sus conversaciones** y continúa la misma al reiniciar Puente o la máquina.
-- **Lo que no tiene todavía:** las herramientas del canal del proyecto (recibe el aviso de lo que otros agentes tienen tomado y Puente le rechaza una edición a un archivo ajeno, pero no puede tomar, liberar ni avisar), pasarle trabajo a otro motor o recibirlo, el botón «Compactar», y lanzarse desde el MCP de Puente.
-- Si el ejecutable no está donde Puente lo busca (`~/.local/bin/agy` o el `PATH`), indícalo con `PUENTE_AGY_BIN`.
+- **It asks before each action**, like Claude Code. In "Ask permission" every edit and every command arrives as a card, with the diff or the command, and you allow or deny. Denying stops the turn. The other modes are Antigravity's own: "Accept edits", "Automatic" and "Plan". "Bypass permissions" is added by Puente: Antigravity works in "Automatic" and Puente answers yes to everything it still asks, without a card; it asks for confirmation when you turn it on, and a new agent never inherits it. The only thing it still rejects is editing a file another agent has claimed.
+- **Models.** The selector shows what `agy models` returns. The provider checks availability when the turn starts. The "Effort" selector adjusts the reasoning level.
+- **Usage per turn.** Antigravity reports tokens. Puente estimates the amount at Google's API prices. Quota and billing depend on the Antigravity account and configuration. [Antigravity plans](https://antigravity.google/docs/plans/).
+- **It names its conversations** and continues the same one after Puente or the machine restarts.
+- **What it does not have yet:** the project channel's tools (it receives the notice of what other agents have claimed and Puente rejects an edit to someone else's file, but it cannot claim, release or post notices), handing work to another engine or receiving it, the "Compact" button, and being started from Puente's MCP.
+- If the executable is not where Puente looks for it (`~/.local/bin/agy` or the `PATH`), point to it with `PUENTE_AGY_BIN`.
 
-**Precios de referencia.** Los estimados usan la tabla de `server/prices.mjs`. Para ajustar un precio o agregar un modelo, crea `~/.puente/precios.json` con la misma estructura que `{ "gpt-6.2 astra": [8, 0.4, 40] }`. Los valores son dólares por millón de tokens de entrada, entrada en caché y salida, en ese orden. Si falta un modelo, Puente aplica un precio intermedio. Los agentes más antiguos pueden tener registros incompletos de tokens de Claude Code.
+**Reference prices.** The estimates use the table in `server/prices.mjs`. To adjust a price or add a model, create `~/.puente/precios.json` with the same structure as `{ "gpt-6.2 astra": [8, 0.4, 40] }`. The values are dollars per million tokens of input, cached input and output, in that order. If a model is missing, Puente applies a mid-range price. Older agents may have incomplete records of Claude Code tokens.
 
-## La máquina
+## The machine
 
-La sección «Máquina» de la barra lateral trata a la computadora donde corre Puente como un equipo remoto: sirve para dejarlo siempre encendido en un rincón y manejarlo desde otra computadora o desde el teléfono.
+The "Machine" section in the sidebar treats the computer where Puente runs as a remote machine: it is meant for leaving it always on in a corner and driving it from another computer or from the phone.
 
-- **Estado.** CPU, memoria, disco, tiempo encendida y los procesos que más consumen. Los botones de reiniciar y suspender piden confirmación; una máquina suspendida deja de responder en el tailnet hasta que alguien la despierta.
-- **Terminal.** Una terminal real de la máquina: PowerShell en Windows y tu shell en macOS y Linux. Las terminales viven en el servidor, así que siguen corriendo aunque cierres la página o se corte la conexión, y al volver recuperas lo que había en pantalla. En el teléfono hay una fila con las teclas que su teclado no tiene (Esc, Tab, Ctrl C, flechas). Usa `@lydell/node-pty`, que trae binarios ya compilados; si en una máquina no carga, la pestaña lo dice y el resto de Puente sigue funcionando.
-- **Pantalla.** La pantalla de la máquina con mouse y teclado, dentro de Puente. Es la sesión real que está abierta, no una nueva, y desconectarte no la bloquea. Puente no captura nada: se conecta a un servidor VNC de la propia máquina (UltraVNC instalado como servicio en Windows, «Compartir pantalla» en macOS) y hace de puente por su misma conexión, así que ese servidor puede quedar cerrado a todo lo que no sea la máquina misma. Por ir como servicio, en Windows alcanza también la pantalla de inicio de sesión y los avisos de administrador. Hay botones para Ctrl Alt Supr y, en el teléfono, para el teclado y las teclas que no tiene. Si no hay servidor VNC escuchando, la pestaña explica qué activar.
-- **Archivos.** Navega las carpetas, descarga archivos, sube archivos (arrastrándolos o con el botón) y crea carpetas. Las subidas se escriben al disco conforme llegan y nunca pisan un archivo que ya existe: si el nombre está tomado se guarda como «nombre (2)».
-- **Actualizar Puente.** En «Estado», la sección «Puente» dice qué versión está instalada y cuántos cambios nuevos hay en GitHub. «Actualizar» hace lo que harías a mano: `git pull`, `npm install`, `npm run build` y reiniciar Puente, mostrando lo que va saliendo. Si un paso falla, no reinicia y Puente se queda como estaba. «Reiniciar Puente» solo lo reinicia. Reiniciar interrumpe a los agentes que estén trabajando y cierra las terminales, y lo avisa antes. Funciona cuando Puente corre desde el repositorio (`npm start`, pm2, systemd); la app de escritorio se actualiza instalando una versión nueva. Lo que el Puente nuevo dice al arrancar queda en `~/.puente/reinicio.log`.
+- **Status.** CPU, memory, disk, uptime and the processes that use the most. The restart and sleep buttons ask for confirmation; a sleeping machine stops answering on the tailnet until someone wakes it.
+- **Terminal.** A real terminal on the machine: PowerShell on Windows and your shell on macOS and Linux. Terminals live on the server, so they keep running even if you close the page or the connection drops, and when you come back you get what was on screen. On the phone there is a row with the keys its keyboard lacks (Esc, Tab, Ctrl C, arrows). It uses `@lydell/node-pty`, which ships prebuilt binaries; if it does not load on a machine, the tab says so and the rest of Puente keeps working.
+- **Screen.** The machine's screen with mouse and keyboard, inside Puente. It is the real session that is open, not a new one, and disconnecting does not lock it. Puente captures nothing: it connects to a VNC server on the machine itself (UltraVNC installed as a service on Windows, "Screen Sharing" on macOS) and relays it over its own connection, so that server can stay closed to everything except the machine itself. Because it runs as a service, on Windows it also reaches the sign-in screen and the administrator prompts. There are buttons for Ctrl Alt Delete and, on the phone, for the keyboard and the keys it lacks. If no VNC server is listening, the tab explains what to turn on.
+- **Files.** Browse the folders, download files, upload files (by dragging them or with the button) and create folders. Uploads are written to disk as they arrive and never overwrite a file that already exists: if the name is taken, it is saved as "name (2)".
+- **Updating Puente.** In "Status", the "Puente" section says which version is installed and how many new changes there are on GitHub. "Update" does what you would do by hand: `git pull`, `npm install`, `npm run build` and restarting Puente, showing the output as it goes. If a step fails, it does not restart and Puente stays as it was. "Restart Puente" only restarts it. Restarting interrupts the agents that are working and closes the terminals, and it warns you first. It works when Puente runs from the repository (`npm start`, pm2, systemd); the desktop app is updated by installing a new version. What the new Puente says on startup is kept in `~/.puente/reinicio.log`.
 
-### Usar otra máquina desde esta
+### Using another machine from this one
 
-Cada máquina corre su propio Puente, con sus agentes, su terminal y su pantalla. Si tienes más de una en el tailnet (una Mac y una PC, por ejemplo), no hace falta abrir dos ventanas: el nombre de la máquina, arriba de la barra lateral, es un selector. Lista tus otras computadoras del tailnet y, al elegir una, su Puente se muestra dentro de la misma ventana, con una barra arriba para volver. El Puente de esta máquina sigue cargado debajo, así que sus agentes siguen avisando. La misma lista está en la sección «Máquina» y en el buscador.
+Each machine runs its own Puente, with its agents, its terminal and its screen. If you have more than one on the tailnet (a Mac and a PC, for example), there is no need to open two windows: the machine's name, at the top of the sidebar, is a selector. It lists your other computers on the tailnet and, when you pick one, its Puente is shown inside the same window, with a bar at the top to go back. This machine's Puente stays loaded underneath, so its agents keep notifying you. The same list is in the "Machine" section and in search.
 
-- Solo aparecen computadoras tuyas (mismo usuario del tailnet), no teléfonos ni equipos que alguien te compartió. Una máquina apagada, o encendida sin Puente respondiendo, aparece sin poder elegirse y dice por qué.
-- Para que una máquina aparezca, su Puente tiene que estar abierto con «Acceso desde tu tailnet» activado.
-- No hay nada que configurar ni contraseñas que copiar: esta máquina solo pregunta a Tailscale qué equipos hay y a cada uno si responde como Puente. Lo que ves de la otra máquina lo sirve ella misma, por su dirección del tailnet.
-- Si la otra máquina usa `PUENTE_TOKEN`, no se puede mostrar dentro de otra: ábrela en su propia dirección.
+- Only computers of yours appear (same tailnet user), not phones or devices someone shared with you. A machine that is off, or on without Puente answering, appears but cannot be chosen, and says why.
+- For a machine to appear, its Puente has to be open with "Access from your tailnet" turned on.
+- There is nothing to configure and no passwords to copy: this machine only asks Tailscale which devices there are, and asks each one whether it answers as Puente. What you see of the other machine is served by that machine itself, at its tailnet address.
+- If the other machine uses `PUENTE_TOKEN`, it cannot be shown inside another: open it at its own address.
 
-## Otros agentes: Hermes y Grok Bot
+## Other agents: Hermes and Grok Bot
 
-Puente no ejecuta estos agentes: muestra si están vivos y ofrece lo que cada uno expone de verdad. Solo aparecen si están instalados en la máquina.
+Puente does not run these agents: it shows whether they are alive and offers what each one actually exposes. They only appear if they are installed on the machine.
 
-**Hermes** (Hermes Agent, de Nous Research) tiene línea de comandos y un servidor API local, así que desde Puente se puede:
+**Hermes** (Hermes Agent, by Nous Research) has a command line and a local API server, so from Puente you can:
 
-- Ver si su gateway está activo, e iniciarlo, detenerlo o reiniciarlo (`hermes gateway start|stop|restart`). Detener y reiniciar piden confirmación.
-- Leer los registros del gateway (`hermes logs -n 300 gateway`).
-- Chatear con él, con imágenes pegadas o adjuntas si su servidor API está activo. Con su servidor API activo es una sola conversación que continúa y la respuesta se va escribiendo conforme llega; la conversación se guarda en `~/.puente/external` y se ve igual desde cualquier dispositivo. Sin el servidor API, cada mensaje se manda suelto con `hermes -z` y Hermes no recuerda los anteriores.
+- See whether its gateway is running, and start, stop or restart it (`hermes gateway start|stop|restart`). Stopping and restarting ask for confirmation.
+- Read the gateway's logs (`hermes logs -n 300 gateway`).
+- Chat with it, with pasted or attached images if its API server is on. With its API server on, it is a single conversation that continues and the reply is written out as it arrives; the conversation is saved in `~/.puente/external` and looks the same from any device. Without the API server, each message is sent on its own with `hermes -z` and Hermes does not remember the earlier ones.
 
-Para activar el servidor API agrega al `.env` de Hermes (`%LOCALAPPDATA%\hermes\.env` en Windows, `~/.hermes/.env` en macOS y Linux) y reinicia el gateway:
+To turn on the API server, add this to Hermes's `.env` (`%LOCALAPPDATA%\hermes\.env` on Windows, `~/.hermes/.env` on macOS and Linux) and restart the gateway:
 
 ```
 API_SERVER_ENABLED=true
-API_SERVER_KEY=una-llave-larga-que-inventes
+API_SERVER_KEY=a-long-key-you-make-up
 ```
 
-Puente lee la llave y el puerto de ese mismo archivo; no hay que copiarlos. Solo lee el `.env`: si configuraste el servidor API en `config.yaml`, Puente no lo ve. Para saber si el gateway corre, Puente confía en que su API responda; sin API se guía por el texto de `hermes gateway status`, cuyo formato no está documentado, y dice «no se sabe» cuando no lo entiende.
+Puente reads the key and the port from that same file; there is no need to copy them. It only reads the `.env`: if you configured the API server in `config.yaml`, Puente does not see it. To know whether the gateway is running, Puente trusts its API to answer; without the API it goes by the text of `hermes gateway status`, whose format is not documented, and says "Unknown whether the gateway is running" when it cannot make sense of it.
 
-Que el gateway esté activo no garantiza que Hermes pueda contestar: si no tiene un modelo configurado, falla en cada mensaje y solo su registro dice por qué. Cuando un mensaje falla, Puente lee las últimas líneas de ese registro. Si la causa es que no hay proveedor («No LLM provider configured»), lo dice en español en el chat, marca a Hermes como «sin modelo» en la barra lateral y en el Resumen, y en «Estado» pone el paso: correr `hermes model` en una terminal de esa máquina, elegir proveedor e iniciar sesión o pegar la llave. Eso lo hace una persona; Puente no ve ni guarda esas credenciales. El aviso se quita cuando Hermes contesta un mensaje o cuando se inicia o reinicia su gateway desde Puente. Si falla por otra cosa, el chat muestra la última línea de error de su registro en vez del «algo salió mal» genérico. Puente no revisa la configuración de Hermes por adelantado: se entera cuando un mensaje falla.
+A running gateway does not guarantee that Hermes can answer: if it has no model configured, it fails on every message and only its log says why. When a message fails, Puente reads the last lines of that log. If the cause is that there is no provider ("No LLM provider configured"), it says so in plain words in the chat, marks Hermes as "no model" in the sidebar and in the Overview, and in "Status" gives the step: run `hermes model` in a terminal on that machine, choose a provider and sign in or paste the key. A person does that; Puente neither sees nor stores those credentials. The notice goes away when Hermes answers a message or when its gateway is started or restarted from Puente. If it fails for some other reason, the chat shows the last error line of its log instead of the generic "something went wrong". Puente does not check Hermes's configuration in advance: it finds out when a message fails.
 
-**Grok Bot** (la app de escritorio de xAI) no tiene API, línea de comandos ni webhooks. Lo único que ofrece es un enlace que abre la app con un mensaje ya escrito en la caja, sin enviarlo. Por eso su tarjeta solo permite:
+**Grok Bot** (xAI's desktop app) has no API, no command line and no webhooks. All it offers is a link that opens the app with a message already typed in the box, without sending it. That is why its card only lets you:
 
-- Ver si la app está abierta (por el nombre del proceso, que xAI no documenta).
-- Abrirla en la máquina.
-- Dejarle escrito un mensaje de hasta 1,000 caracteres, para tu Bot principal o para el que indiques con su ID. Enviarlo se hace en la app; desde lejos, con «Máquina → Pantalla».
+- See whether the app is open (by the process name, which xAI does not document).
+- Open it on the machine.
+- Leave a message typed for it, of up to 1,000 characters, for your main Bot or for the one you indicate by its ID. Sending it is done in the app; from afar, with "Machine → Screen".
 
-## Todas tus máquinas en una lista
+## All your machines in one list
 
-Cada máquina corre su propio Puente con sus propios agentes. Para verlos juntos, el Puente que tienes abierto le pide a los de tus otras computadoras del tailnet un resumen de los suyos y los muestra en el mismo Resumen, en los mismos grupos (te necesitan, trabajando, listos, quietos), cada uno con la etiqueta de la máquina donde corre. En la barra lateral aparecen bajo «En <máquina>».
+Each machine runs its own Puente with its own agents. To see them together, the Puente you have open asks those on your other tailnet computers for a summary of theirs and shows them in the same Overview, in the same groups (needs you, working, ready for review, idle), each with the label of the machine where it runs. In the sidebar they appear under "On \<machine>".
 
-- Solo viaja el resumen: título, proyecto, estado y costo. La conversación y las aprobaciones se quedan en la máquina del agente; al tocarlo se abre el Puente de esa máquina, ya en ese agente, dentro de la misma ventana.
-- Un agente de otra máquina que te necesita aparece en «Te necesitan», pero se contesta allá: las aprobaciones no viajan de una máquina a otra.
-- Si una máquina está encendida y no aparecen sus agentes, el Resumen dice por qué: su Puente es anterior a esta lista (hay que actualizarlo allá) o no contestó.
-- Las máquinas se descubren por el tailnet. Para una que no se alcanza así, nómbrala al arrancar: `PUENTE_PEERS="nombre=http://direccion:4517"`.
+- Only the summary travels: title, project, status and cost. The conversation and the approvals stay on the agent's machine; tapping it opens that machine's Puente, already on that agent, inside the same window.
+- An agent on another machine that needs you appears under "Needs you", but it is answered over there: approvals do not travel from one machine to another.
+- If a machine is on and its agents do not appear, the Overview says why: its Puente predates this list (it has to be updated there) or it did not answer.
+- Machines are discovered through the tailnet. For one that cannot be reached that way, name it at startup: `PUENTE_PEERS="name=http://address:4517"`.
 
-## Agentes que nombran su conversación y lanzan ayudantes
+## Agents that name their conversation and start helpers
 
-Además del canal, cada agente (de Claude Code o de Codex) tiene cuatro herramientas de Puente:
+Besides the channel, each agent (Claude Code or Codex) has four Puente tools:
 
-| Herramienta | Qué hace |
+| Tool | What it does |
 | --- | --- |
-| `set_title` | Le pone nombre a su conversación en cuanto entiende la tarea, en vez de quedarse con tu primer mensaje. Si tú la renombras, tu nombre se queda |
-| `spawn_agent` | Lanza otro agente en el mismo proyecto con una tarea, y lo deja en el tablero |
-| `agent_message` | Le escribe a un agente que él mismo lanzó |
-| `agents_wait` | Espera a que los suyos terminen y lee lo que contestaron |
+| `set_title` | Names its conversation as soon as it understands the task, instead of keeping your first message. If you rename it, your name stays |
+| `spawn_agent` | Starts another agent in the same project with a task, and leaves it on the board |
+| `agent_message` | Writes to an agent it started itself |
+| `agents_wait` | Waits for its own to finish and reads what they answered |
 
-Los límites están en el servidor, no en las instrucciones del agente:
+The limits are in the server, not in the agent's instructions:
 
-- Un ayudante no puede lanzar ayudantes: un solo nivel.
-- Un agente tiene a lo más 3 ayudantes trabajando a la vez y 8 en toda su conversación; un proyecto, a lo más 6 agentes trabajando a la vez.
-- El ayudante nunca hereda el modo de permisos. Uno de Claude Code empieza en «Pedir permiso»; puedes cambiárselo tú.
-- Cuando un agente de Claude Code quiere lanzar uno, lo ves en una tarjeta con la tarea completa y lo apruebas o no. Un agente de Codex no puede mostrarte tarjetas, así que solo puede lanzar ayudantes de Claude Code, que te preguntan antes de actuar.
-- Un ayudante de Codex edita sin preguntar, así que solo se lanza cuando viste la petición en una tarjeta.
-- Un agente solo le escribe a los que él lanzó, y no mientras esperan una respuesta tuya. Nadie aprueba por ti.
-- Cada ayudante es un agente normal: tiene su conversación, su costo, respeta el canal y el bloqueo de archivos, y lo puedes interrumpir.
+- A helper cannot start helpers: a single level.
+- An agent has at most 3 helpers working at once and 8 over its whole conversation; a project, at most 6 agents working at once.
+- A helper never inherits the permission mode. A Claude Code one starts in "Ask permission"; you can change it yourself.
+- When a Claude Code agent wants to start one, you see it on a card with the full task and you approve it or not. A Codex agent cannot show you cards, so it can only start Claude Code helpers, which ask you before acting.
+- A Codex helper edits without asking, so it is only started when you have seen the request on a card.
+- An agent only writes to the ones it started, and not while they are waiting for an answer from you. Nobody approves for you.
+- Each helper is a normal agent: it has its conversation and its cost, it respects the channel and the file blocking, and you can interrupt it.
 
-## MCP: que otros agentes le manden trabajo a los tuyos
+## MCP: letting other agents send work to yours
 
-Puente incluye un servidor MCP por HTTP para que Hermes u otro agente de la misma máquina use a tus agentes. Viene apagado; se enciende desde el botón del enchufe en la barra lateral, que muestra la dirección, el token y la configuración lista para copiar.
+Puente includes an MCP server over HTTP so that Hermes or another agent on the same machine can use your agents. It is off by default; you turn it on with the plug button in the sidebar, which shows the address, the token and the configuration ready to copy.
 
-Herramientas que ofrece:
+Tools it offers:
 
-| Herramienta | Qué hace |
+| Tool | What it does |
 | --- | --- |
-| `list_projects` | Lista los proyectos |
-| `list_agents` | Lista los agentes con su estado |
-| `start_agent` | Lanza un agente de Claude Code en un proyecto con su primera instrucción |
-| `send_message` | Le escribe a un agente |
-| `get_agent` | Lee su estado, su última respuesta y lo que tiene pendiente |
+| `list_projects` | Lists the projects |
+| `list_agents` | Lists the agents with their status |
+| `start_agent` | Starts a Claude Code agent in a project with its first instruction |
+| `send_message` | Writes to an agent |
+| `get_agent` | Reads its status, its last reply and what it has pending |
 
-Lo que no puede hacer, a propósito: aprobar un permiso, responder una pregunta de un agente, ni cambiar el modo de permisos. Eso solo se hace en la interfaz. Sin ese límite, un mensaje de Telegram a Hermes podría terminar aprobando comandos en tu máquina. En concreto:
+What it cannot do, on purpose: approve a permission, answer an agent's question, or change the permission mode. That is only done in the interface. Without that limit, a Telegram message to Hermes could end up approving commands on your machine. Specifically:
 
-- Los agentes de Claude Code que lanza empiezan siempre en «Pedir permiso», sin heredar el modo de otro agente.
-- No lanza agentes de Codex. Codex no puede pedir permiso: edita archivos y corre comandos por su cuenta, así que solo los creas tú, en la interfaz.
-- Mientras un agente espera una aprobación o una respuesta tuya, no acepta mensajes por MCP.
-- Los mensajes que empiezan con `/` se rechazan, porque un comando de Claude Code puede traer herramientas ya aprobadas.
-- En la conversación, lo que llegó por MCP aparece marcado como «Escrito por otro agente, vía MCP», y el panel lista las llamadas recientes (también en `~/.puente/mcp.log`).
+- The Claude Code agents it starts always begin in "Ask permission", without inheriting another agent's mode.
+- It does not start Codex agents. Codex cannot ask for permission: it edits files and runs commands on its own, so only you create them, in the interface.
+- While an agent is waiting for an approval or an answer from you, it does not accept messages over MCP.
+- Messages that start with `/` are rejected, because a Claude Code command can carry tools that are already approved.
+- In the conversation, what arrived over MCP is marked "Written by another agent, via MCP", and the panel lists the recent calls (also in `~/.puente/mcp.log`).
 
-El servidor vive en `/mcp` con su propio token (`Authorization: Bearer …`, guardado en `~/.puente/mcp.json`), porque un cliente MCP no es un navegador: no trae la cookie ni manda `Origin`. Una petición que sí traiga un `Origin` ajeno se rechaza.
+The server lives at `/mcp` with its own token (`Authorization: Bearer …`, stored in `~/.puente/mcp.json`), because an MCP client is not a browser: it does not carry the cookie or send `Origin`. A request that does carry a foreign `Origin` is rejected.
 
-**Hermes** se conecta agregando esto a su `config.yaml` (se abre con `hermes config edit`) y reiniciando su gateway:
+**Hermes** connects by adding this to its `config.yaml` (open it with `hermes config edit`) and restarting its gateway:
 
 ```yaml
 mcp_servers:
@@ -303,21 +307,21 @@ mcp_servers:
       Authorization: "Bearer <token>"
 ```
 
-**Grok Bot** no se puede conectar igual. Sus Bots corren en la nube de xAI y, según su documentación, no alcanzan tu máquina ni tu tailnet: «Route traffic through this computer» solo enruta tráfico web y no abre tu red privada al Bot; lo único documentado para redes privadas es de plan Enterprise. Queda un camino sin probar: con «Execution on this computer» en «Always allow», el Bot ejecuta comandos en tu PC, y desde ahí puede llamar a Puente con el comando que muestra el panel.
+**Grok Bot** cannot be connected the same way. Its Bots run in xAI's cloud and, according to its documentation, cannot reach your machine or your tailnet: "Route traffic through this computer" only routes web traffic and does not open your private network to the Bot; the only thing documented for private networks is on the Enterprise plan. One untested path remains: with "Execution on this computer" set to "Always allow", the Bot runs commands on your PC, and from there it can call Puente with the command the panel shows.
 
-## Avisos en el teléfono
+## Notifications on the phone
 
-Puente te avisa cuando un agente te necesita (un permiso, una pregunta, un plan), cuando termina y cuando se detiene con un error, aunque tengas Puente cerrado en ese dispositivo. Al tocar el aviso se abre en ese agente.
+Puente notifies you when an agent needs you (a permission, a question, a plan), when it finishes and when it stops with an error, even if you have Puente closed on that device. Tapping the notification opens that agent.
 
-1. Abre Puente en el teléfono por la dirección HTTPS de tu tailnet.
-2. En iPhone y iPad, primero agrégalo a la pantalla de inicio (Compartir → Agregar a inicio) y ábrelo desde ese icono; Safari solo permite avisos a las apps instaladas así. En Android basta con el navegador.
-3. Toca la campana de la barra lateral y acepta el permiso. Llega un aviso de prueba al momento.
+1. Open Puente on the phone at your tailnet's HTTPS address.
+2. On iPhone and iPad, first add it to the home screen (Share → Add to Home Screen) and open it from that icon; Safari only allows notifications for apps installed that way. On Android the browser is enough.
+3. Tap the bell in the sidebar and accept the permission. A test notification arrives right away.
 
-Cada dispositivo se activa por separado, y uno que está mostrando Puente no recibe el aviso de lo que ya tiene en pantalla. El mensaje viaja cifrado de tu máquina al dispositivo: el servicio de avisos del navegador (Apple, Google o Mozilla) lo entrega sin poder leerlo. Las llaves y los dispositivos suscritos se guardan en `~/.puente/push.json`.
+Each device is turned on separately, and one that is showing Puente does not get a notification for what it already has on screen. The message travels encrypted from your machine to the device: the browser's notification service (Apple, Google or Mozilla) delivers it without being able to read it. The keys and the subscribed devices are stored in `~/.puente/push.json`.
 
-## Dejarlo siempre encendido
+## Keeping it always on
 
-Con pm2, que funciona igual en macOS, Linux y Windows:
+With pm2, which works the same on macOS, Linux and Windows:
 
 ```bash
 npm install -g pm2
@@ -326,7 +330,7 @@ pm2 save
 pm2 startup
 ```
 
-En Linux con systemd, un servicio de usuario en `~/.config/systemd/user/puente.service`:
+On Linux with systemd, a user service in `~/.config/systemd/user/puente.service`:
 
 ```ini
 [Unit]
@@ -341,129 +345,136 @@ Restart=on-failure
 WantedBy=default.target
 ```
 
-Córrelo con tu usuario habitual. Los agentes usan las cuentas que configuraste y los permisos de archivos de ese usuario.
+Run it as your usual user. The agents use the accounts you set up and that user's file permissions.
 
-## Preparar una PC con Windows como anfitrión
+## Setting up a Windows PC as the host
 
-Puente puede vivir en una PC con Windows que se queda siempre encendida, y manejarse desde otra computadora o desde el teléfono. Esto la deja lista. **Nada de esta sección se ha ejecutado en Windows todavía**: el script pasó una revisión de sintaxis, no una prueba real, así que córrelo primero con `-Simular`.
+Puente can live on a Windows PC that stays on all the time, and be driven from another computer or from the phone. This gets it ready. **Nothing in this section has been run on Windows yet**: the script passed a syntax check, not a real test, so run it first with `-DryRun`.
 
-**1. Instala lo que el script no instala.** Node.js 20 o más nuevo, Git y Tailscale (con sesión iniciada y HTTPS activado en el tailnet). Configura un proveedor en la PC según la sección [Cuentas de agentes](#cuentas-de-agentes).
+**1. Install what the script does not install.** Node.js 20 or newer, Git and Tailscale (signed in and with HTTPS enabled on the tailnet). Set up a provider on the PC as described in [Agent accounts](#agent-accounts).
 
-**2. Pon Puente en la PC.** Clona el repositorio y, dentro de él:
+**2. Put Puente on the PC.** Clone the repository and, inside it:
 
 ```powershell
 npm install
-npm run dist     # deja el instalador de la app en release\
+npm run dist     # leaves the app's installer in release\
 ```
 
-Instala la app con ese instalador. Si prefieres no instalarla, `npm run build` basta: el script hace que Puente corra como servidor.
+Install the app with that installer. If you would rather not install it, `npm run build` is enough: the script makes Puente run as a server.
 
-**3. Corre el script** en una consola de PowerShell abierta como administrador, con el usuario que va a usar la PC:
+**3. Run the script** in a PowerShell console opened as administrator, as the user who is going to use the PC:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\preparar-windows.ps1 -Simular   # dice qué haría
-powershell -ExecutionPolicy Bypass -File scripts\preparar-windows.ps1            # lo hace
+powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1 -DryRun   # says what it would do
+powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1           # does it
 ```
 
-Cada paso revisa primero cómo está la máquina y solo cambia lo que falta, así que se puede repetir. Al final lista lo que quedó por resolver a mano.
+Each step first checks the state of the machine and only changes what is missing, so it can be repeated. At the end it lists what is left to sort out by hand.
 
-| Paso | Qué deja listo |
+| Step | What it sets up |
 | --- | --- |
-| Energía | La PC no se suspende ni hiberna estando conectada, y al despertar no pide contraseña |
-| Sesión | Sin protector de pantalla, sin bloqueo dinámico; avisa si una política bloquea por inactividad, si Windows no inicia sesión solo y si no hay monitor |
-| Puente | Tarea programada «Puente» que lo abre al iniciar sesión, sin privilegios de administrador, y lo reinicia si se cae |
-| Tailscale | Modo desatendido (sigue conectado sin nadie con sesión) y `tailscale serve --bg 4517` |
-| Claude Code | Solo revisa que haya sesión iniciada |
-| Pantalla remota | Instala UltraVNC con winget, lo registra como servicio, lo limita a conexiones de la propia PC, le pone una contraseña al azar y la guarda en Puente; además bloquea el puerto 5900 en el cortafuegos |
-| Hermes | Activa su servidor API con una llave nueva, registra y reinicia su gateway, e instala su control de pantalla |
+| Power | The PC does not sleep or hibernate while plugged in, and does not ask for a password on wake |
+| Windows session | No screen saver, no dynamic lock; it warns if a policy locks on inactivity, if Windows does not sign in on its own and if there is no monitor |
+| Puente | A "Puente" scheduled task that opens it at sign-in, without administrator privileges, and restarts it if it goes down |
+| Tailscale | Unattended mode (it stays connected with nobody signed in) and `tailscale serve --bg 4517` |
+| Claude Code | Only checks that it is signed in |
+| Remote screen | Installs UltraVNC with winget, registers it as a service, limits it to connections from the PC itself, sets a random password and saves it in Puente; it also blocks port 5900 in the firewall |
+| Hermes | Turns on its API server with a new key, registers and restarts its gateway, and installs its screen control |
 
-Opciones: `-SinPantalla`, `-SinHermes`, `-Puerto`, `-Ruta`, y `-ConectarHermes`, que enciende el MCP de Puente y agrega la conexión al `config.yaml` de Hermes (si ese archivo ya tiene `mcp_servers`, no lo toca y te dice qué pegar).
+Options: `-NoScreen`, `-NoHermes`, `-Port`, `-Path`, and `-ConnectHermes`, which turns on Puente's MCP and adds the connection to Hermes's `config.yaml` (if that file already has `mcp_servers`, it does not touch it and tells you what to paste). The earlier Spanish option names (`-Simular`, `-SinPantalla`, `-SinHermes`, `-Puerto`, `-Ruta`, `-ConectarHermes`) still work as aliases.
 
-**4. Lo que hay que hacer a mano.**
+**4. What has to be done by hand.**
 
-- **Que Windows inicie sesión solo.** Sin esto, tras un reinicio (por ejemplo una actualización) la PC se queda en la pantalla de inicio y Puente no arranca. Se configura con [Autologon de Sysinternals](https://learn.microsoft.com/sysinternals/downloads/autologon), que pide tu contraseña y la guarda cifrada; el script no la toca. Mientras no esté, la pestaña «Pantalla» sirve para iniciar sesión a distancia, porque UltraVNC corre como servicio.
-- **Si la PC no tiene monitor.** Windows no dibuja el escritorio sin una pantalla, y tanto la pantalla remota como el control de pantalla de los agentes ven negro. Lo más simple es un adaptador HDMI fantasma. La alternativa es una pantalla virtual; UltraVNC trae una (`winvnc.exe -installdriver`), que no hemos probado.
-- **Que encienda sola tras un corte de luz.** Es una opción del BIOS, normalmente «Restore on AC power loss».
-- **El control de pantalla de Hermes.** El script lo instala (`hermes computer-use install`), pero activarlo para todas sus sesiones es agregar `computer_use` a sus toolsets, con `hermes tools` o `hermes config edit`. Dos límites de Hermes, según su documentación: no puede manejar ventanas de administrador a menos que él mismo corra como administrador, y ese toolset no está disponible por su servidor API, que es por donde le habla Puente. Para pedirle algo que use la pantalla, háblale por Telegram.
-- **Grok Bot.** Para que ejecute comandos en la PC, en su app: Settings → Computer → Your computer → «Execution on this computer» → «Always allow». Que controle la pantalla de tu propia PC no está documentado.
+- **Having Windows sign in on its own.** Without this, after a restart (an update, for example) the PC stays at the sign-in screen and Puente does not start. It is set up with [Sysinternals Autologon](https://learn.microsoft.com/sysinternals/downloads/autologon), which asks for your password and stores it encrypted; the script does not touch it. Until it is in place, the "Screen" tab lets you sign in remotely, because UltraVNC runs as a service.
+- **If the PC has no monitor.** Windows does not draw the desktop without a display, and both the remote screen and the agents' screen control see black. The simplest fix is a dummy HDMI plug. The alternative is a virtual display; UltraVNC ships one (`winvnc.exe -installdriver`), which we have not tested.
+- **Powering on by itself after a power cut.** It is a BIOS option, usually "Restore on AC power loss".
+- **Hermes's screen control.** The script installs it (`hermes computer-use install`), but enabling it for all its sessions means adding `computer_use` to its toolsets, with `hermes tools` or `hermes config edit`. Two limits of Hermes, according to its documentation: it cannot handle administrator windows unless it runs as administrator itself, and that toolset is not available through its API server, which is how Puente talks to it. To ask it for something that uses the screen, talk to it over Telegram.
+- **Grok Bot.** For it to run commands on the PC, in its app: Settings → Computer → Your computer → "Execution on this computer" → "Always allow". Having it control the screen of your own PC is not documented.
 
-## Configuración
+## Language
 
-| Variable | Por defecto | Para qué |
+The interface is available in English and Spanish. The first time, it follows the browser's language; you can change it with the language button in the sidebar, next to the theme button, and the choice is kept in that browser. What the server itself says (errors, notifications, notes to agents) follows the language of the interface that connected last, or can be fixed with the environment variable `PUENTE_LANG` (`en` or `es`).
+
+## Configuration
+
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| `PUENTE_PORT` | `4517` | Puerto |
-| `PUENTE_HOST` | `127.0.0.1` | Interfaz donde escucha |
-| `PUENTE_TOKEN` | vacío | Token de acceso; recomendado si no usas Tailscale Serve |
-| `PUENTE_ALLOWED_HOSTS` | vacío | Nombres de host extra permitidos, separados por coma |
-| `PUENTE_HOME` | `~/.puente` | Dónde guarda su estado |
-| `PUENTE_IDLE_MINUTES` | `30` | Minutos sin uso antes de apagar el proceso de un agente |
-| `PUENTE_CLAUDE_BIN` | se busca solo | Ruta del ejecutable `claude` (Claude Code) si no está en su lugar habitual |
-| `PUENTE_CODEX_BIN` | se busca solo | Ruta del ejecutable `codex` si no está en su lugar habitual |
-| `PUENTE_HERMES_BIN` | se busca solo | Ruta del ejecutable `hermes` si no está en su lugar habitual |
-| `PUENTE_AGY_BIN` | se busca solo | Ruta del ejecutable `agy` (Antigravity CLI) si no está en su lugar habitual |
-| `PUENTE_DRY_RUN` | vacío | Con `1`, reiniciar, suspender y abrir enlaces hacen todo menos ejecutarse: solo se anotan en la salida del servidor. Para probar sin consecuencias |
-| `PUENTE_VNC_PORT` | `5900` | Puerto del servidor VNC de esta máquina para la pestaña «Pantalla» |
-| `PUENTE_UPLOAD_MAX_MB` | `8192` | Tamaño máximo de un archivo subido desde «Máquina» |
-| `PUENTE_PUSH_CONTACT` | `mailto:notifications@example.com` | Contacto que se envía a los servicios de avisos; pon un `mailto:` tuyo si alguno lo exige |
+| `PUENTE_PORT` | `4517` | Port |
+| `PUENTE_HOST` | `127.0.0.1` | Interface it listens on |
+| `PUENTE_TOKEN` | empty | Access token; recommended if you do not use Tailscale Serve |
+| `PUENTE_ALLOWED_HOSTS` | empty | Extra allowed host names, separated by commas |
+| `PUENTE_HOME` | `~/.puente` | Where it keeps its state |
+| `PUENTE_IDLE_MINUTES` | `30` | Minutes without use before an agent's process is shut down |
+| `PUENTE_CLAUDE_BIN` | found automatically | Path to the `claude` executable (Claude Code) if it is not in its usual place |
+| `PUENTE_CODEX_BIN` | found automatically | Path to the `codex` executable if it is not in its usual place |
+| `PUENTE_HERMES_BIN` | found automatically | Path to the `hermes` executable if it is not in its usual place |
+| `PUENTE_AGY_BIN` | found automatically | Path to the `agy` executable (Antigravity CLI) if it is not in its usual place |
+| `PUENTE_DRY_RUN` | empty | With `1`, restarting, sleeping and opening links do everything except actually run: they are only noted in the server's output. For testing without consequences |
+| `PUENTE_VNC_PORT` | `5900` | Port of this machine's VNC server for the "Screen" tab |
+| `PUENTE_UPLOAD_MAX_MB` | `8192` | Maximum size of a file uploaded from "Machine" |
+| `PUENTE_PUSH_CONTACT` | `mailto:notifications@example.com` | Contact sent to the notification services; set a `mailto:` of your own if one of them requires it |
+| `PUENTE_LANG` | empty | Fixes the language of what the server says, `en` or `es`; when empty, it follows the interface that connected last |
 
-## Cómo funciona
+## How it works
 
-La app de escritorio (`electron/`) es una ventana sobre el mismo servidor. El servidor (`server/`) usa el Claude Agent SDK, que arranca un proceso de Claude Code por agente con tu configuración de siempre: `CLAUDE.md`, skills, hooks, servidores MCP y reglas de permisos. La interfaz (`web/`) habla con el servidor por un WebSocket.
+The desktop app (`electron/`) is a window onto the same server. The server (`server/`) uses the Claude Agent SDK, which starts one Claude Code process per agent with your usual configuration: `CLAUDE.md`, skills, hooks, MCP servers and permission rules. The interface (`web/`) talks to the server over a WebSocket.
 
-Puente guarda en `~/.puente` la lista de workspaces, proyectos y agentes, una copia de cada conversación para mostrarla y la bitácora de cada proyecto (`history/`). Las sesiones reales siguen viviendo en `~/.claude`, así que nada se pierde si borras un agente de Puente. Un agente sin uso apaga su proceso y se reanuda solo cuando le escribes.
+Puente keeps in `~/.puente` the list of workspaces, projects and agents, a copy of each conversation in order to display it, and each project's log (`history/`). The real sessions still live in `~/.claude`, so nothing is lost if you delete an agent from Puente. An unused agent shuts down its process and resumes on its own when you write to it.
 
-El costo que se muestra es el que reporta Claude Code para la sesión. Con un plan de suscripción es el equivalente en precio de API, no un cargo aparte.
+The cost shown is the one Claude Code reports for the session. On a subscription plan it is the equivalent at API prices, not a separate charge.
 
-## Seguridad
+## Security
 
-Quien abre Puente puede ejecutar comandos en esa máquina con tu usuario: a través de los agentes y, de forma directa, con la terminal y los archivos de «Máquina». Por eso:
+Whoever opens Puente can run commands on that machine as your user: through the agents and, directly, with the terminal and the files in "Machine". That is why:
 
-- Solo responde a `localhost`, al nombre de la máquina, a direcciones de tailnet y a los hosts que agregues en `PUENTE_ALLOWED_HOSTS`. Las conexiones desde otra página web se rechazan.
-- No lo publiques a internet. Tailscale Funnel no es para esto.
-- Cualquier dispositivo de tu tailnet que pueda llegar a esta máquina puede abrir Puente. Si compartes el tailnet con más gente, limita el acceso con las ACL de Tailscale o ponle `PUENTE_TOKEN`.
-- Puente solo se deja mostrar dentro de otra página si esa página es otro Puente de tu mismo tailnet o la app de escritorio de quien lo mira. Una página cualquiera no puede enmarcarlo para robarte clics.
-- La pestaña «Pantalla» solo se conecta al servidor VNC de la propia máquina, nunca a otra dirección. Si guardas su contraseña para no escribirla en cada dispositivo, queda en `~/.puente/screen.json`; el usuario y la contraseña de una cuenta (lo que pide macOS) nunca se guardan.
-- Reiniciar y suspender la máquina solo se ejecutan con una confirmación que lleva el nombre del equipo.
-- El modo «Sin permisos» pide confirmación y nunca se hereda a agentes nuevos.
+- It only answers to `localhost`, to the machine's name, to tailnet addresses and to the hosts you add in `PUENTE_ALLOWED_HOSTS`. Connections from another web page are rejected.
+- Do not publish it to the internet. Tailscale Funnel is not for this.
+- Any device on your tailnet that can reach this machine can open Puente. If you share the tailnet with other people, restrict access with Tailscale ACLs or set `PUENTE_TOKEN`.
+- Puente only lets itself be shown inside another page if that page is another Puente on your same tailnet or the desktop app of whoever is looking at it. An arbitrary page cannot frame it to steal your clicks.
+- The "Screen" tab only connects to the VNC server on the machine itself, never to another address. If you save its password so that you do not have to type it on each device, it is kept in `~/.puente/screen.json`; an account's user name and password (what macOS asks for) are never saved.
+- Restarting and sleeping the machine only run after a confirmation that carries the machine's name.
+- The "Bypass permissions" mode asks for confirmation and is never inherited by new agents.
 
-## Desarrollo
+## Development
 
 ```bash
 npm run dev
 ```
 
-Levanta el servidor con recarga y Vite en `http://localhost:5173`. `npm run icons` vuelve a dibujar los íconos a partir de la marca.
+Starts the server with reload and Vite at `http://localhost:5173`. `npm run icons` redraws the icons from the brand mark.
 
-## Créditos
+Texts in the code are written in English with `t('…')` and their Spanish lives in `web/src/i18n/es/` and `server/i18n/`; `npm run i18n` checks that every text has its Spanish and that no Spanish is written directly in the code. `npm test` runs the tests.
 
-- Diseño de interfaz siguiendo [unslop](https://github.com/heydamir/unslop) de Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), CC BY 4.0.
-- Ilustración de bienvenida construida con el kit de [Stageshow](https://github.com/benjitaylor/skills/tree/main/stageshow) de Benji Taylor, MIT. El kit está copiado en `web/src/stageshow` con su licencia.
-- Efectos de [Libraries.dev](https://libraries.dev) de Jakub Antalik, MIT. Cada librería se usa en un solo lugar, y todas siguen el tema de Puente y la preferencia de movimiento reducido:
+## Credits
 
-  | Librería | Dónde está en Puente |
+- Interface design following [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), CC BY 4.0.
+- Welcome illustration built with the [Stageshow](https://github.com/benjitaylor/skills/tree/main/stageshow) kit by Benji Taylor, MIT. The kit is copied into `web/src/stageshow` with its license.
+- Effects from [Libraries.dev](https://libraries.dev) by Jakub Antalik, MIT. Each library is used in one place only, and all of them follow Puente's theme and the reduced-motion preference:
+
+  | Library | Where it is in Puente |
   | --- | --- |
-  | `thinking-orbs` | El orbe de «pensando» y de carga, en toda la app; el de cada agente lleva el color de su cara |
-  | `border-beam` | El borde que respira en la tarjeta de un permiso o una pregunta que te espera, y la línea que recorre la caja de Hermes mientras contesta |
-  | `voice-glow` | El resplandor al pie de la caja de escritura sube con el texto. Mientras el agente piensa o usa una herramienta, Puente concentra el brillo en un haz que va de lado a lado. Codex usa el estilo de píxeles de la librería |
-  | `metal-fx` | El aro de metal del botón de enviar cuando hay algo que mandar; cede bajo el cursor |
-  | `liquid-gooey` | El marcador líquido de las pestañas (Máquina, Hermes, historial, agregar proyecto) |
-  | `bot-avatars` | La cara de cada agente, y la de Hermes y Grok Bot |
-  | `img-fx` | El mosaico mientras conecta la pantalla remota |
-  | `voice-ring` | El anillo mientras se abre el Puente de otra máquina |
-  | `distortion-waves` | La onda que descubre el Puente de la otra máquina cuando termina de cargar |
+  | `thinking-orbs` | The "thinking" and loading orb, across the whole app; each agent's takes the color of its face |
+  | `border-beam` | The breathing border on the card of a permission or a question that is waiting for you, and the line that runs around the Hermes box while it answers |
+  | `voice-glow` | The glow at the foot of the message box rises with the text. While the agent thinks or uses a tool, Puente concentrates the glow into a beam that sweeps from side to side. Codex uses the library's pixel style |
+  | `metal-fx` | The metal ring on the send button when there is something to send; it gives under the cursor |
+  | `liquid-gooey` | The liquid marker on the tabs (Machine, Hermes, history, add project) |
+  | `bot-avatars` | Each agent's face, and those of Hermes and Grok Bot |
+  | `img-fx` | The mosaic while the remote screen connects |
+  | `voice-ring` | The ring while another machine's Puente opens |
+  | `distortion-waves` | The wave that reveals the other machine's Puente when it finishes loading |
 
-  Los envoltorios están en `web/src/fx.tsx`. Puente no usa el micrófono: `voice-glow` y `voice-ring` se mueven con la actividad del agente, no con una voz.
+  The wrappers are in `web/src/fx.tsx`. Puente does not use the microphone: `voice-glow` and `voice-ring` move with the agent's activity, not with a voice.
 
-- **La cara de cada agente** se sortea al crearlo y ya no cambia: forma (18), color, ojos o boca, peluche o plástico, largo y rizo del pelo, sombrero (boina, gorro, cono de fiesta o corona), lentes, audífonos y moño, con su color. Dentro de un proyecto se evita repetir la forma mientras queden libres. Lo que hace el agente se ve en cómo se mueve: brinca mientras trabaja, brinca seguido si te espera, se duerme si se detuvo por un error; y una marca junto a la cara dice si te pregunta algo (`?`), si falló (`!`) o si terminó (`✓`). El sorteo está en `server/avatars.mjs`. Los agentes que no tenían una de estas caras la reciben la primera vez que arranca esta versión.
+- **Each agent's face** is drawn at random when the agent is created and never changes: shape (18), color, eyes or mouth, plush or plastic, hair length and curl, hat (beret, beanie, party cone or crown), glasses, headphones and bow tie, with its color. Within a project, repeating a shape is avoided while free ones remain. What the agent is doing shows in how it moves: it bounces while it works, bounces more often if it is waiting for you, falls asleep if it stopped with an error; and a mark next to the face says whether it is asking you something (`?`), whether it failed (`!`) or whether it finished (`✓`). The draw is in `server/avatars.mjs`. Agents that did not have one of these faces get one the first time this version starts.
 
-- [Avisos de terceros](THIRD_PARTY_NOTICES.md).
+- [Third-party notices](THIRD_PARTY_NOTICES.md).
 
-## Licencia
+## License
 
-El código de Puente se publica bajo la [licencia MIT](LICENSE). Los componentes de terceros conservan la suya: el resumen está en los [avisos de terceros](THIRD_PARTY_NOTICES.md) y, al compilar, `dist/THIRD_PARTY_LICENSES.txt` reúne el texto de la licencia de cada paquete que va en la app.
+Puente's code is published under the [MIT license](LICENSE). Third-party components keep their own: the summary is in the [third-party notices](THIRD_PARTY_NOTICES.md) and, at build time, `dist/THIRD_PARTY_LICENSES.txt` gathers the license text of every package that goes into the app.
 
-Puente es un proyecto independiente. No está afiliado a Anthropic, OpenAI ni Google, ni cuenta con su respaldo. Claude y Claude Code son marcas de Anthropic; Codex y ChatGPT, de OpenAI; Antigravity y Gemini, de Google. Cada persona usa esos servicios con su propia cuenta y bajo las condiciones de cada proveedor.
+Puente is an independent project. It is not affiliated with Anthropic, OpenAI or Google, nor endorsed by them. Claude and Claude Code are trademarks of Anthropic; Codex and ChatGPT, of OpenAI; Antigravity and Gemini, of Google. Each person uses those services with their own account and under each provider's terms.
 
-## Carpetas sincronizadas con la nube
+## Cloud-synced folders
 
-Si un proyecto vive en una carpeta que iCloud, Dropbox o similares sincronizan y dejan «solo en la nube», git y las herramientas de desarrollo pueden tardar minutos en leer archivos. Puente no se bloquea por eso: sus consultas de git tienen límite de tiempo y no se acumulan, pero el proyecto aparecerá sin rama ni conteo de cambios. Para trabajar con fluidez, ten los repos en una carpeta que no se sincronice.
+If a project lives in a folder that iCloud, Dropbox or similar services sync and leave "online only", git and development tools can take minutes to read files. Puente does not hang because of that: its git queries have a time limit and do not pile up, but the project will appear without a branch or a change count. To work smoothly, keep your repos in a folder that is not synced.

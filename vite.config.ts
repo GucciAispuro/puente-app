@@ -26,7 +26,7 @@ function thirdPartyLicenses(): Plugin {
         key: `${pkg.name}@${pkg.version}`,
         licence: typeof pkg.license === 'string' ? pkg.license : pkg.license?.type || 'sin declarar',
         source: pkg.homepage || repo || `https://www.npmjs.com/package/${pkg.name}`,
-        text: texts.join('\n\n') || 'El paquete publicado no incluye el texto de su licencia; es la que declara arriba.',
+        text: texts.join('\n\n') || 'The published package does not include the text of its licence; it is the one declared above.',
       };
     } catch {
       return null;
@@ -55,7 +55,7 @@ function thirdPartyLicenses(): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: 'THIRD_PARTY_LICENSES.txt',
-        source: `Puente incluye o carga estos componentes de terceros. Cada uno conserva su propia licencia.\nLas condiciones de uso de cada componente están resumidas en THIRD_PARTY_NOTICES.md.\n\n${body.join('\n')}`,
+        source: `Puente includes or loads these third-party components. Each one keeps its own licence.\nThe terms of each component are summarised in THIRD_PARTY_NOTICES.md.\n\n${body.join('\n')}`,
       });
     },
   };

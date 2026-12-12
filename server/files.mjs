@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
+import { t } from './i18n.mjs';
 
 const WIN = process.platform === 'win32';
 const MAX_ENTRIES = 3000;
@@ -40,9 +41,17 @@ export async function listFiles(dir) {
 }
 
 const fsError = (err, fallback) =>
-  err?.code === 'ENOENT' ? 'Eso ya no existe en esta máquina' : err?.code === 'EACCES' || err?.code === 'EPERM' ? 'Sin permiso para hacer eso ahí' : err?.code === 'ENOSPC' ? 'No queda espacio en el disco' : err?.code === 'EEXIST' ? 'Ya existe algo con ese nombre ahí' : fallback;
+  err?.code === 'ENOENT'
+    ? t('That no longer exists on this machine')
+    : err?.code === 'EACCES' || err?.code === 'EPERM'
+      ? t('No permission to do that there')
+      : err?.code === 'ENOSPC'
+        ? t('No space left on the disk')
+        : err?.code === 'EEXIST'
+          ? t('Something with that name already exists there')
+          : fallback;
 
-export const listError = (err) => fsError(err, 'No se pudo abrir esa carpeta');
+export const listError = (err) => fsError(err, t('Could not open that folder'));
 
 /** Send a file to the browser as a download. */
 export async function sendFile(res, file) {
@@ -67,7 +76,7 @@ function cleanName(name) {
   return name;
 }
 
-/** "informe.pdf" → "informe (2).pdf" when the first is taken. */
+/** "report.pdf" → "report (2).pdf" when the first is taken. */
 async function freeName(dir, name) {
   const ext = path.extname(name);
   const base = name.slice(0, name.length - ext.length);
@@ -84,13 +93,13 @@ async function freeName(dir, name) {
  */
 export async function receiveFile(req, dir, name) {
   name = cleanName(name);
-  if (!name) return { error: 'Ese nombre de archivo no sirve' };
+  if (!name) return { error: t('That file name will not work') };
   dir = path.resolve(String(dir || ''));
   const s = await fsp.stat(dir).catch(() => null);
-  if (!s?.isDirectory()) return { error: 'La carpeta de destino no existe' };
-  if (Number(req.headers['content-length'] || 0) > UPLOAD_LIMIT) return { error: 'El archivo pasa del tamaño máximo para subir' };
+  if (!s?.isDirectory()) return { error: t('The destination folder does not exist') };
+  if (Number(req.headers['content-length'] || 0) > UPLOAD_LIMIT) return { error: t('The file is over the maximum upload size') };
   const final = await freeName(dir, name);
-  if (!final) return { error: 'Ya existen demasiados archivos con ese nombre' };
+  if (!final) return { error: t('Too many files with that name already exist') };
   const partial = path.join(dir, `.${final}.subiendo`);
   let size = 0;
   const meter = new Transform({
@@ -105,17 +114,17 @@ export async function receiveFile(req, dir, name) {
     return { name: final, size };
   } catch (err) {
     await fsp.rm(partial, { force: true }).catch(() => {});
-    return { error: err?.message === 'limit' ? 'El archivo pasa del tamaño máximo para subir' : fsError(err, 'La subida se cortó antes de terminar') };
+    return { error: err?.message === 'limit' ? t('The file is over the maximum upload size') : fsError(err, t('The upload was cut off before it finished')) };
   }
 }
 
 export async function makeFolder(dir, name) {
   name = cleanName(name);
-  if (!name) return { error: 'Ese nombre no sirve para una carpeta' };
+  if (!name) return { error: t('That name will not work for a folder') };
   try {
     await fsp.mkdir(path.join(path.resolve(String(dir || '')), name));
     return { name };
   } catch (err) {
-    return { error: fsError(err, 'No se pudo crear la carpeta') };
+    return { error: fsError(err, t('Could not create the folder')) };
   }
 }

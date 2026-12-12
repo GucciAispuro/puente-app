@@ -5,6 +5,7 @@ import { CHANNEL_TOOL_NAMES } from './channel.mjs';
 import { claudeLaunch } from './claude.mjs';
 import { CREW_FREE } from './crew.mjs';
 import { filesNote } from './extras.mjs';
+import { t } from './i18n.mjs';
 import { query, listSessions, getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { db, save, uid, readTranscript, appendTranscript, writeTranscript } from './store.mjs';
 import { recordClaude } from './usage.mjs';
@@ -12,10 +13,10 @@ import { recordClaude } from './usage.mjs';
 const RESULT_LIMIT = 12_000;
 const IDLE_MS = Number(process.env.PUENTE_IDLE_MINUTES || 30) * 60_000;
 
-const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… ${s.length - n} caracteres más` : s);
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}\n${t('… {n} more characters', { n: s.length - n })}` : s);
 const oneLine = (s, n = 90) => {
-  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
-  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+  const flat = String(s ?? '').replace(/\s+/g, ' ').trim();
+  return flat.length > n ? flat.slice(0, n - 1) + '…' : flat;
 };
 
 /** Short "what is it doing" line for a tool call. */
@@ -29,7 +30,7 @@ function resultText(content) {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
   return content
-    .map((c) => (c.type === 'text' ? c.text : c.type === 'image' ? '[imagen]' : ''))
+    .map((c) => (c.type === 'text' ? c.text : c.type === 'image' ? t('[image]') : ''))
     .filter(Boolean)
     .join('\n');
 }
@@ -143,7 +144,7 @@ export class Runtime {
     if (this.q) return;
     const a = this.agent;
     const cwd = this.cwd();
-    if (!cwd) throw new Error('El proyecto de este agente ya no existe');
+    if (!cwd) throw new Error(t("This agent's project no longer exists"));
     this.closed = false;
     this.queue = [];
     const self = this;
@@ -193,7 +194,7 @@ export class Runtime {
       } catch (err) {
         if (this.q === q && !this.closed) {
           a.error = oneLine(err?.message || String(err), 240);
-          this.note(`El proceso de Claude Code terminó con un error: ${a.error}`, 'error');
+          this.note(t('The Claude Code process ended with an error: {error}', { error: a.error }), 'error');
         }
       } finally {
         if (this.q === q) this.afterExit();
@@ -215,7 +216,7 @@ export class Runtime {
     if (this.running) {
       this.running = false;
       this.activity = '';
-      this.settleRunningTools('El proceso se cerró');
+      this.settleRunningTools(t('The process closed'));
       this.closeTurn('interrupted');
     }
     this.changed();
@@ -258,7 +259,7 @@ export class Runtime {
     if (!text && !images.length && !files.length) return;
     const isCompact = text === '/compact' || text.startsWith('/compact ');
     if (isCompact && !a.sessionId) {
-      this.note('Todavía no hay conversación que compactar');
+      this.note(t('There is no conversation to compact yet'));
       return;
     }
     this.start();
@@ -266,7 +267,7 @@ export class Runtime {
       this.addItem({ kind: 'user', text, ...(images.length ? { images: images.map((i) => i.name) } : {}), ...(files.length ? { files: files.map(({ name, label, size }) => ({ name, label, size })) } : {}), ...(via ? { via } : {}) });
       if (a.autoTitle !== false && !a.titled) {
         // A placeholder from the first message, until the agent names its own conversation.
-        a.title = oneLine(text || files[0]?.label || 'Imagen adjunta', 52);
+        a.title = oneLine(text || files[0]?.label || t('Attached image'), 52);
         a.titled = true;
       }
     }
@@ -283,14 +284,14 @@ export class Runtime {
     a.unseen = false;
     a.activeAt = Date.now();
     if (!isCompact) a.summary = '';
-    if (!isCompact && !this.turn) this.turn = { prompt: oneLine(text || files[0]?.label || 'Imagen adjunta', 400), files: new Set(), commands: 0, commits: [], startedAt: Date.now(), costStart: a.costUsd || 0 };
+    if (!isCompact && !this.turn) this.turn = { prompt: oneLine(text || files[0]?.label || t('Attached image'), 400), files: new Set(), commands: 0, commits: [], startedAt: Date.now(), costStart: a.costUsd || 0 };
     if (!this.running) {
       this.running = true;
       this.turnStartedAt = Date.now();
       this.turnCostStart = a.costUsd || 0;
     }
     this.phase = isCompact ? 'compacting' : 'model';
-    this.activity = isCompact ? 'Compactando el contexto' : '';
+    this.activity = isCompact ? t('Compacting the context') : '';
     this.lastActive = Date.now();
     this.changed();
   }
@@ -299,7 +300,7 @@ export class Runtime {
     if (!this.q || !this.running || this.interrupting) return;
     const q = this.q;
     this.interrupting = true;
-    this.activity = 'Interrumpiendo';
+    this.activity = t('Interrupting');
     this.hub.agentChanged(this);
     try {
       await q.interrupt();
@@ -312,11 +313,11 @@ export class Runtime {
     }, 4000);
   }
 
-  endInterrupted(text = 'Interrumpido') {
+  endInterrupted(text = t('Interrupted')) {
     this.interrupting = false;
     this.declined = false;
     this.finishOpenText();
-    this.settleRunningTools('Interrumpido');
+    this.settleRunningTools(t('Interrupted'));
     this.running = false;
     this.phase = 'model';
     this.activity = '';
@@ -330,30 +331,30 @@ export class Runtime {
 
   /** Remember what a tool call touched, for the project's history. */
   trackTool(name, input = {}) {
-    const t = this.turn;
-    if (!t) return;
+    const turn = this.turn;
+    if (!turn) return;
     if (name === 'Bash') {
-      t.commands++;
-      if (/\bgit\b[^|;&]*\bcommit\b/.test(String(input.command || ''))) t.committed = true;
+      turn.commands++;
+      if (/\bgit\b[^|;&]*\bcommit\b/.test(String(input.command || ''))) turn.committed = true;
     }
   }
 
   /** A file the turn really changed: the edit went through and it is not Claude's own plan file. */
   trackFile(name, input = {}) {
-    const t = this.turn;
-    if (!t || !EDIT_TOOLS.includes(name) || typeof input.file_path !== 'string') return;
+    const turn = this.turn;
+    if (!turn || !EDIT_TOOLS.includes(name) || typeof input.file_path !== 'string') return;
     if (/[\\/]\.claude[\\/]plans[\\/]/.test(input.file_path)) return;
     const root = this.cwd() || '';
     const rel = input.file_path.startsWith(root) ? input.file_path.slice(root.length).replace(/^[\\/]/, '') : input.file_path;
-    if (t.files.size < 60) t.files.add(rel);
+    if (turn.files.size < 60) turn.files.add(rel);
   }
 
   /** Hand the finished turn to the project's history. */
   closeTurn(outcome) {
     this.held.clear();
-    const t = this.turn;
+    const turn = this.turn;
     this.turn = null;
-    if (!t) return;
+    if (!turn) return;
     const a = this.agent;
     this.hub.logTurn(this, {
       ts: Date.now(),
@@ -361,16 +362,16 @@ export class Runtime {
       agentTitle: a.title,
       sessionId: a.sessionId,
       branch: a.worktree?.branch || '',
-      prompt: t.prompt,
+      prompt: turn.prompt,
       summary: outcome === 'ok' ? a.summary || '' : '',
       outcome,
-      files: [...t.files],
-      commands: t.commands,
-      commits: t.commits,
-      committed: !!t.committed,
+      files: [...turn.files],
+      commands: turn.commands,
+      commits: turn.commits,
+      committed: !!turn.committed,
       cwd: this.cwd(),
-      durationMs: Date.now() - t.startedAt,
-      costUsd: Math.max(0, (a.costUsd || 0) - t.costStart),
+      durationMs: Date.now() - turn.startedAt,
+      costUsd: Math.max(0, (a.costUsd || 0) - turn.costStart),
     });
   }
 
@@ -388,7 +389,7 @@ export class Runtime {
       try {
         await this.q.setModel(model === 'default' ? undefined : model);
       } catch (err) {
-        this.note(`No se pudo cambiar el modelo: ${oneLine(err.message)}`, 'error');
+        this.note(t('Could not change the model: {error}', { error: oneLine(err.message) }), 'error');
       }
     }
     this.changed();
@@ -401,7 +402,7 @@ export class Runtime {
       try {
         await this.q.applyFlagSettings({ effortLevel: effort || null });
       } catch (err) {
-        this.note(`No se pudo cambiar el effort: ${oneLine(err.message)}`, 'error');
+        this.note(t('Could not change the effort: {error}', { error: oneLine(err.message) }), 'error');
       }
     }
     this.changed();
@@ -412,7 +413,7 @@ export class Runtime {
     if (mode === 'bypassPermissions' && this.q && !this.bypassAtLaunch) {
       // Bypass has to be granted when the process starts.
       if (this.running) {
-        this.hub.error('Interrumpe al agente antes de activar el modo sin permisos');
+        this.hub.error(t('Interrupt the agent before turning on bypass permissions mode'));
         return;
       }
       a.permissionMode = mode;
@@ -425,7 +426,7 @@ export class Runtime {
       try {
         await this.q.setPermissionMode(mode);
       } catch (err) {
-        this.note(`No se pudo cambiar el modo: ${oneLine(err.message)}`, 'error');
+        this.note(t('Could not change the mode: {error}', { error: oneLine(err.message) }), 'error');
       }
     }
     this.changed();
@@ -568,12 +569,12 @@ export class Runtime {
         if (m.status === 'compacting') {
           this.markRunning();
           this.phase = 'compacting';
-          this.activity = 'Compactando el contexto';
+          this.activity = t('Compacting the context');
         } else if (m.status === 'requesting') {
           this.markRunning();
           this.phase = 'model';
         }
-        if (m.compact_result === 'failed') this.note(`No se pudo compactar: ${oneLine(m.compact_error || 'error desconocido')}`, 'error');
+        if (m.compact_result === 'failed') this.note(m.compact_error ? t('Could not compact: {error}', { error: oneLine(m.compact_error) }) : t('Could not compact: unknown error'), 'error');
         this.changed();
         return;
       case 'task_summary':
@@ -588,12 +589,12 @@ export class Runtime {
         return;
       case 'compact_boundary': {
         const meta = m.compact_metadata || {};
-        const after = meta.post_tokens != null ? ` → ${fmtTokens(meta.post_tokens)}` : '';
-        this.note(`Contexto compactado · ${fmtTokens(meta.pre_tokens || 0)}${after} tokens`);
+        const before = fmtTokens(meta.pre_tokens || 0);
+        this.note(meta.post_tokens != null ? t('Context compacted · {before} → {after} tokens', { before, after: fmtTokens(meta.post_tokens) }) : t('Context compacted · {before} tokens', { before }));
         return;
       }
       case 'api_retry':
-        this.activity = `Reintentando la solicitud (${m.attempt ?? '…'})`;
+        this.activity = t('Retrying the request ({attempt})', { attempt: m.attempt ?? '…' });
         this.hub.agentChanged(this);
         return;
       default:
@@ -661,7 +662,7 @@ export class Runtime {
     }
     if (m.error) {
       a.error = m.error;
-      this.note(`Error del modelo: ${m.error}`, 'error');
+      this.note(t('Model error: {error}', { error: m.error }), 'error');
     }
     this.hub.agentChanged(this);
   }
@@ -673,7 +674,7 @@ export class Runtime {
       if (out && !m.parent_tool_use_id) {
         const text = oneLine(out[1].replace(/\[if \[[\s\S]*?fi\]/g, '').trim(), 200);
         const model = text.match(/^Set model to `?(.+?)`?$/);
-        if (model) this.note(`Modelo cambiado a ${model[1]}`);
+        if (model) this.note(t('Model changed to {model}', { model: model[1] }));
         else if (text && !/^Compacted/.test(text)) this.note(text);
       }
       return;
@@ -712,12 +713,12 @@ export class Runtime {
     this.addTokens(m.modelUsage);
     this.addUsage(m.modelUsage, { usd: (a.costUsd || 0) - had.usd, tokens: (a.tokens || 0) - had.tokens }, unmeasured);
     if (this.interrupting) return this.endInterrupted();
-    if (this.declined && (m.subtype !== 'success' || m.is_error)) return this.endInterrupted('Detenido porque rechazaste la acción');
+    if (this.declined && (m.subtype !== 'success' || m.is_error)) return this.endInterrupted(t('Stopped because you denied the action'));
     this.declined = false;
     const wasCompact = this.phase === 'compacting';
     const failed = m.subtype !== 'success' || m.is_error;
     if (failed) {
-      const why = m.subtype === 'error_max_turns' ? 'Se alcanzó el máximo de turnos' : oneLine(m.result || (m.errors || []).join(' ') || m.subtype, 240);
+      const why = m.subtype === 'error_max_turns' ? t('Reached the maximum number of turns') : oneLine(m.result || (m.errors || []).join(' ') || m.subtype, 240);
       a.error = why;
       this.note(why, 'error');
     }
@@ -812,7 +813,7 @@ export async function sessionsFor(dir) {
   const list = await listSessions({ dir, limit: 40 });
   return list.map((s) => ({
     sessionId: s.sessionId,
-    title: oneLine(s.customTitle || s.summary || s.firstPrompt || 'Sin título', 90),
+    title: oneLine(s.customTitle || s.summary || s.firstPrompt || t('Untitled'), 90),
     lastModified: s.lastModified,
     branch: s.gitBranch || '',
   }));
@@ -841,10 +842,10 @@ export async function importSession(agentId, sessionId, dir) {
       } else if (Array.isArray(content)) {
         for (const c of content) {
           if (c.type === 'tool_result') {
-            const t = tools.get(c.tool_use_id);
-            if (t) {
-              t.status = c.is_error ? 'error' : 'ok';
-              t.result = clip(resultText(c.content), RESULT_LIMIT);
+            const tool = tools.get(c.tool_use_id);
+            if (tool) {
+              tool.status = c.is_error ? 'error' : 'ok';
+              tool.result = clip(resultText(c.content), RESULT_LIMIT);
             }
           } else if (c.type === 'text' && c.text.trim() && !/^\s*</.test(c.text)) {
             items.push({ id: uid(), ts: 0, kind: 'user', text: c.text });
@@ -853,7 +854,7 @@ export async function importSession(agentId, sessionId, dir) {
       }
     }
   }
-  items.push({ id: uid(), ts: Date.now(), kind: 'system', tone: 'info', text: 'Sesión reanudada desde Claude Code' });
+  items.push({ id: uid(), ts: Date.now(), kind: 'system', tone: 'info', text: t('Session resumed from Claude Code') });
   writeTranscript(agentId, items);
   return items;
 }

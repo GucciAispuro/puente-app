@@ -8,6 +8,7 @@ import zlib from 'node:zlib';
 import { execFile, spawn } from 'node:child_process';
 import { listSessions } from '@anthropic-ai/claude-agent-sdk';
 import { HOME, uid } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const run = (cmd, args, opts = {}) =>
   new Promise((resolve) => {
@@ -73,18 +74,18 @@ export async function remoteStatus(appPort) {
 
 export async function setRemote(appPort, on) {
   const before = await remoteStatus(appPort);
-  if (!before.installed) return { ...before, error: 'Tailscale no está instalado en esta máquina' };
-  if (!before.running) return { ...before, error: 'Tailscale está apagado. Enciéndelo y vuelve a intentar' };
+  if (!before.installed) return { ...before, error: t('Tailscale is not installed on this machine') };
+  if (!before.running) return { ...before, error: t('Tailscale is off. Turn it on and try again') };
   const serve = parse((await tailscale(['serve', 'status', '--json'])).stdout) || {};
   const handlers = serveHandlers(serve);
   const target = `http://127.0.0.1:${appPort}`;
   if (on && !before.on) {
     const port = HTTPS_PORTS.find((p) => !handlers.some((h) => h.port === p));
-    if (!port) return { ...before, error: 'Los puertos HTTPS de Tailscale Serve ya están ocupados por otros servicios' };
+    if (!port) return { ...before, error: t('The HTTPS ports of Tailscale Serve are already taken by other services') };
     const r = await tailscale(['serve', '--bg', `--https=${port}`, target]);
     if (!r.ok) {
       const why = (r.stderr || r.stdout).trim().split('\n').filter(Boolean).slice(-3).join(' ');
-      return { ...before, error: why || 'Tailscale Serve no pudo activarse' };
+      return { ...before, error: why || t('Tailscale Serve could not be turned on') };
     }
   } else if (!on && before.on) {
     const mine = handlers.find((h) => h.target.replace(/\/$/, '') === target || h.target.replace(/\/$/, '') === `http://localhost:${appPort}`);
@@ -223,12 +224,12 @@ export async function changes(dir) {
       const full = path.join(dir, f.path);
       const stat = await fsp.stat(full);
       if (!stat.isFile() || stat.size > 200_000) {
-        diff += `diff --git a/${f.path} b/${f.path}\nnew file\n@@ archivo nuevo, ${stat.size} bytes @@\n`;
+        diff += `diff --git a/${f.path} b/${f.path}\nnew file\n@@ ${t('new file, {size} bytes', { size: stat.size })} @@\n`;
         continue;
       }
       const text = await fsp.readFile(full, 'utf8');
       if (text.includes('\u0000')) {
-        diff += `diff --git a/${f.path} b/${f.path}\nnew file\n@@ archivo binario @@\n`;
+        diff += `diff --git a/${f.path} b/${f.path}\nnew file\n@@ ${t('binary file')} @@\n`;
         continue;
       }
       const lines = text.replace(/\n$/, '').split('\n');
@@ -257,7 +258,7 @@ export async function recentFolders(exclude) {
   const out = [];
   for (const entry of [...byDir.values()].sort((a, b) => b.lastModified - a.lastModified)) {
     if (exclude.has(entry.path) || entry.path === os.homedir()) continue;
-    if (tmp.some((t) => entry.path.startsWith(t)) || /scratch-workspaces|[\\/]\.claude[\\/]|[\\/]worktrees[\\/]/.test(entry.path)) continue;
+    if (tmp.some((dir) => entry.path.startsWith(dir)) || /scratch-workspaces|[\\/]\.claude[\\/]|[\\/]worktrees[\\/]/.test(entry.path)) continue;
     const stat = await fsp.stat(entry.path).catch(() => null);
     if (!stat?.isDirectory()) continue;
     out.push({ ...entry, name: path.basename(entry.path) });
@@ -286,11 +287,11 @@ function detached(cmd, args) {
 export async function openOnHost(dir, target) {
   const mac = process.platform === 'darwin';
   const win = process.platform === 'win32';
-  if (target === 'folder') return (await detached(mac ? 'open' : win ? 'explorer' : 'xdg-open', [dir])) ? '' : 'No se pudo abrir la carpeta';
+  if (target === 'folder') return (await detached(mac ? 'open' : win ? 'explorer' : 'xdg-open', [dir])) ? '' : t('Could not open the folder');
   if (target === 'terminal') {
-    if (mac) return (await detached('open', ['-a', 'Terminal', dir])) ? '' : 'No se pudo abrir la terminal';
-    if (win) return (await detached('cmd', ['/c', 'start', 'cmd', '/K', `cd /d "${dir}"`])) ? '' : 'No se pudo abrir la terminal';
-    return (await detached('x-terminal-emulator', ['--working-directory', dir])) ? '' : 'No se encontró una terminal';
+    if (mac) return (await detached('open', ['-a', 'Terminal', dir])) ? '' : t('Could not open the terminal');
+    if (win) return (await detached('cmd', ['/c', 'start', 'cmd', '/K', `cd /d "${dir}"`])) ? '' : t('Could not open the terminal');
+    return (await detached('x-terminal-emulator', ['--working-directory', dir])) ? '' : t('No terminal was found');
   }
   if (target === 'editor') {
     for (const editor of ['cursor', 'code', 'zed', 'windsurf']) {
@@ -302,9 +303,9 @@ export async function openOnHost(dir, target) {
         if (r.ok) return '';
       }
     }
-    return 'No se encontró Cursor, VS Code ni Zed en esta máquina';
+    return t('Could not find Cursor, VS Code or Zed on this machine');
   }
-  return 'Destino desconocido';
+  return t('Unknown target');
 }
 
 // ---- what is attached to a message ----------------------------------------------
@@ -332,7 +333,7 @@ const INLINE_BYTES = 100_000; // text up to here also travels inside the message
 
 /** What a file was called, without anything a path or a terminal would act on. */
 function labelOf(name) {
-  const clean = String(name || '').split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g, '').trim() || 'archivo';
+  const clean = String(name || '').split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g, '').trim() || t('file');
   // A long name loses its middle, never its extension: that is how the agent knows what it is.
   const ext = clean.match(/\.[A-Za-z0-9]{1,10}$/)?.[0] ?? '';
   return clean.length > 120 ? clean.slice(0, 120 - ext.length) + ext : clean;
@@ -417,7 +418,7 @@ export function saveFiles(files) {
     if (!buf.length || buf.length > FILE_BYTES || total > FILES_BYTES) continue;
     const label = labelOf(f.name);
     // Its own name stays in the one on disk, so the agent sees what it is and its extension.
-    const name = `${uid()}-${label.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/\.{2,}/g, '.').replace(/^[-.]+/, '').slice(-80) || 'archivo'}`;
+    const name = `${uid()}-${label.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/\.{2,}/g, '.').replace(/^[-.]+/, '').slice(-80) || t('file')}`;
     const file = path.join(UPLOADS, name);
     fs.writeFileSync(file, buf);
     const plain = asText(buf);

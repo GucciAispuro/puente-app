@@ -6,6 +6,7 @@ import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
 import { LocateFixed, Menu as MenuIcon, X } from 'lucide-react';
 import { BotAvatar } from './BotAvatar';
 import { STATUS_LABEL, fmtAgo } from './format';
+import { t, tc } from './i18n';
 import { selectAgent, set, useStore, type Agent, type Item, type PermissionRequest, type Project } from './store';
 import { World, type Look, type RoomSpec } from './office/world';
 
@@ -20,7 +21,6 @@ const LOOKS: Record<'dark' | 'light', Look> = {
 /** A finger rather than a mouse: what the hint under the floor says to do. */
 const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const baseName = (path: string) => path.split(/[\\/]/).pop() || path;
 
@@ -36,21 +36,21 @@ const plain = (md: string) =>
 /** What an agent is waiting to be allowed, in a line. */
 function asks(req: PermissionRequest) {
   const input = req.input || {};
-  if (req.toolName === 'AskUserQuestion') return String(input.questions?.[0]?.question || 'Te hizo una pregunta');
-  if (req.toolName === 'ExitPlanMode') return 'Tiene un plan listo para que lo apruebes';
-  if (req.toolName === 'Bash' && input.command) return `Quiere ejecutar: ${String(input.command)}`;
-  if ((req.toolName === 'Edit' || req.toolName === 'Write') && input.file_path) return `Quiere ${req.toolName === 'Edit' ? 'editar' : 'escribir'} ${baseName(String(input.file_path))}`;
-  return req.title || req.description || `Quiere usar ${req.toolName}`;
+  if (req.toolName === 'AskUserQuestion') return String(input.questions?.[0]?.question || t('Asked you a question'));
+  if (req.toolName === 'ExitPlanMode') return t('Has a plan ready for you to approve');
+  if (req.toolName === 'Bash' && input.command) return t('Wants to run: {command}', { command: String(input.command) });
+  if ((req.toolName === 'Edit' || req.toolName === 'Write') && input.file_path) return req.toolName === 'Edit' ? t('Wants to edit {file}', { file: baseName(String(input.file_path)) }) : t('Wants to write {file}', { file: baseName(String(input.file_path)) });
+  return req.title || req.description || t('Wants to use {tool}', { tool: req.toolName });
 }
 
 /** What the bubble says: the newest thing worth reading about this agent. */
 function saying(agent: Agent, items: Item[] | undefined) {
   const spoken = [...(items ?? [])].reverse().find((i) => i.kind === 'assistant' && i.text?.trim())?.text;
   const last = spoken ? plain(spoken) : '';
-  if (agent.status === 'waiting') return agent.pending[0] ? asks(agent.pending[0]) : last || 'Te hizo una pregunta';
-  if (agent.running) return agent.activity || last || 'Trabajando';
-  if (agent.status === 'blocked') return agent.error || 'Se detuvo';
-  return agent.summary || last || (agent.sessionId ? `Última actividad ${fmtAgo(agent.updatedAt)}` : 'Sin instrucciones todavía');
+  if (agent.status === 'waiting') return agent.pending[0] ? asks(agent.pending[0]) : last || t('Asked you a question');
+  if (agent.running) return agent.activity || last || t('Working');
+  if (agent.status === 'blocked') return agent.error || t('Stopped');
+  return agent.summary || last || (agent.sessionId ? t('Last active {when}', { when: fmtAgo(agent.updatedAt) }) : t('No instructions yet'));
 }
 
 type Rect = { l: number; r: number; t: number; b: number };
@@ -285,25 +285,30 @@ export default function Office() {
   const needs = crew.filter((a) => a.status === 'waiting' || a.status === 'blocked').length;
   const ready = crew.filter((a) => a.status === 'done').length;
   const summary = crew.length
-    ? [working ? `${working} trabajando` : null, needs ? plural(needs, 'te necesita', 'te necesitan') : null, ready ? plural(ready, 'listo para revisar', 'listos para revisar') : null, !working && !needs && !ready ? 'Nadie trabajando' : null].filter(Boolean).join(' · ')
-    : 'Nadie por aquí';
+    ? [
+        working ? t('{n} working', { n: working }) : null,
+        needs ? (needs === 1 ? t('{n} needs you', { n: needs }) : t('{n} need you', { n: needs })) : null,
+        ready ? (ready === 1 ? tc('one', '{n} ready for review', { n: ready }) : tc('many', '{n} ready for review', { n: ready })) : null,
+        !working && !needs && !ready ? t('No one working') : null,
+      ].filter(Boolean).join(' · ')
+    : t('No one here');
   const chosen = crew.find((a) => a.id === selected);
   const chosenProject = chosen && mine.find((p) => p.id === chosen.projectId);
 
   return (
     <section className="office">
       <header className="page-head">
-        <button className="icon-btn nav-toggle" aria-label="Abrir navegación" onClick={() => set({ navOpen: true })}>
+        <button className="icon-btn nav-toggle" aria-label={t('Open navigation')} onClick={() => set({ navOpen: true })}>
           <MenuIcon {...ICON} />
         </button>
         <div>
-          <h1>Oficina{workspace ? ` · ${workspace.name}` : ''}</h1>
+          <h1>{t('Office')}{workspace ? ` · ${workspace.name}` : ''}</h1>
           <p>{summary}</p>
         </div>
         {!failed && crew.length > 0 && (
-          <button className="btn" onClick={() => world.current?.fit()} title="Ver toda la oficina" aria-label="Ver toda la oficina">
+          <button className="btn" onClick={() => world.current?.fit()} title={t('See the whole office')} aria-label={t('See the whole office')}>
             <LocateFixed {...ICON} />
-            <span>Centrar</span>
+            <span>{t('Center')}</span>
           </button>
         )}
       </header>
@@ -311,13 +316,13 @@ export default function Office() {
       <div className="office-stage" ref={stage}>
         {failed ? (
           <div className="office-note">
-            <p>Este dispositivo no puede dibujar la oficina en 3D</p>
-            <span>El Resumen muestra lo mismo en una lista.</span>
+            <p>{t('This device cannot draw the office in 3D')}</p>
+            <span>{t('The Overview shows the same in a list.')}</span>
           </div>
         ) : crew.length === 0 ? (
           <div className="office-note">
-            <p>La oficina está vacía</p>
-            <span>Cada agente que crees en un proyecto tendrá aquí su escritorio.</span>
+            <p>{t('The office is empty')}</p>
+            <span>{t('Every agent you create in a project gets its desk here.')}</span>
           </div>
         ) : (
           <>
@@ -341,13 +346,13 @@ export default function Office() {
               ))}
             </div>
             {chosen && chosenProject && <Bubble ref={bubble} agent={chosen} project={chosenProject} temper={world.current?.temperOf(chosen.id) ?? ''} onClose={() => setSelected(null)} />}
-            <p className="office-hint">{TOUCH ? 'Arrastra para moverte · pellizca para acercar · gira con dos dedos' : 'Arrastra para moverte · rueda para acercar · clic derecho para girar'}</p>
+            <p className="office-hint">{TOUCH ? t('Drag to move · pinch to zoom · rotate with two fingers') : t('Drag to move · scroll to zoom · right-click to rotate')}</p>
             {/* The same people for a keyboard or a screen reader: focus tells what one says, Enter opens it. */}
             <ul className="office-list">
               {crew.map((a) => (
                 <li key={a.id}>
                   <button onFocus={() => setSelected(a.id)} onClick={() => selectAgent(a.id)}>
-                    {a.title}, {STATUS_LABEL[a.status]}, {mine.find((p) => p.id === a.projectId)?.name}. Abrir su conversación
+                    {t('{name}, {status}, {project}. Open its conversation', { name: a.title, status: STATUS_LABEL[a.status], project: mine.find((p) => p.id === a.projectId)?.name ?? '' })}
                   </button>
                 </li>
               ))}
@@ -374,16 +379,16 @@ const Bubble = forwardRef<HTMLDivElement, { agent: Agent; project: Project; temp
             {temper && ` · ${temper}`}
           </p>
         </div>
-        <button className="icon-btn icon-btn-sm" aria-label="Cerrar" onClick={onClose}>
+        <button className="icon-btn icon-btn-sm" aria-label={t('Close')} onClick={onClose}>
           <X size={14} strokeWidth={1.5} />
         </button>
       </div>
       <p className="office-bubble-text">{saying(agent, items)}</p>
       <div className="office-bubble-foot">
         <button className="btn btn-primary btn-sm" onClick={() => selectAgent(agent.id)}>
-          {agent.status === 'waiting' ? 'Abrir para responder' : 'Abrir chat'}
+          {agent.status === 'waiting' ? t('Open to answer') : t('Open chat')}
         </button>
-        <span>o tócalo otra vez</span>
+        <span>{t('or tap it again')}</span>
       </div>
     </div>
   );

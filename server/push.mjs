@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { HOME } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const FILE = path.join(HOME, 'push.json');
 // Push services want a contact in the token. A neutral one is sent unless you set your own.
@@ -60,13 +61,13 @@ export function subscribe(sub, label = '') {
   try {
     url = new URL(sub?.endpoint);
   } catch {
-    return 'Suscripción inválida';
+    return t('Invalid subscription');
   }
-  if (url.protocol !== 'https:') return 'Suscripción inválida';
+  if (url.protocol !== 'https:') return t('Invalid subscription');
   const p256dh = fromB64u(sub?.keys?.p256dh || '');
   const auth = fromB64u(sub?.keys?.auth || '');
-  if (p256dh.length !== 65 || p256dh[0] !== 4 || auth.length !== 16) return 'Suscripción inválida';
-  pushLog(`suscrito ${url.host} · ${label}`);
+  if (p256dh.length !== 65 || p256dh[0] !== 4 || auth.length !== 16) return t('Invalid subscription');
+  pushLog(`subscribed ${url.host} · ${label}`);
   db.devices = db.devices.filter((d) => d.endpoint !== sub.endpoint);
   db.devices.push({ endpoint: sub.endpoint, keys: { p256dh: b64u(p256dh), auth: b64u(auth) }, label: String(label).slice(0, 120), addedAt: Date.now() });
   if (db.devices.length > MAX_DEVICES) db.devices = db.devices.slice(-MAX_DEVICES);
@@ -145,7 +146,7 @@ export async function notify(message, skip = new Set(), only = null) {
   const results = await Promise.all(targets.map(async (d) => ({ d, ...(await post(d, message)) })));
   let sent = 0;
   for (const { d, status, detail } of results) {
-    pushLog(`envío "${message.title}" a ${new URL(d.endpoint).host}: ${status || 'sin respuesta'} ${detail}`);
+    pushLog(`delivery of "${message.title}" to ${new URL(d.endpoint).host}: ${status || 'no answer'} ${detail}`);
     if (status >= 200 && status < 300) sent++;
     // The browser dropped the subscription: stop sending to it.
     else if (status === 404 || status === 410) unsubscribe(d.endpoint);

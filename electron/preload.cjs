@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('puenteDesktop', {
   getLogin: () => ipcRenderer.invoke('login:get'),
   setLogin: (on) => ipcRenderer.invoke('login:set', on),
   loginSubscription: (provider) => ipcRenderer.invoke('subscription:login', provider),
+  playSound: (name) => ipcRenderer.send('sound', String(name)),
 });
 
 window.addEventListener('DOMContentLoaded', () => {

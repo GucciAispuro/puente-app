@@ -18,6 +18,7 @@ import crypto from 'node:crypto';
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { HOME } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const FILE = path.join(HOME, 'glasses.json');
 export const GLASSES_PATH = '/v1/chat/completions';
@@ -112,7 +113,7 @@ function authorized(req, token) {
 
 /** An agent's answer as the display can show it: no markup, one paragraph, short. */
 export function forDisplay(text, max = MAX_CHARS) {
-  let t = String(text ?? '')
+  let shown = String(text ?? '')
     .replace(/```[a-z]*\n?/gi, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')
@@ -122,10 +123,10 @@ export function forDisplay(text, max = MAX_CHARS) {
     .replace(/\p{Extended_Pictographic}|️|‍/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
-  if (t.length <= max) return t;
-  t = t.slice(0, max - 3);
-  const space = t.lastIndexOf(' ');
-  return (space > max * 0.6 ? t.slice(0, space) : t).replace(/[\s,;:]+$/, '') + '...';
+  if (shown.length <= max) return shown;
+  shown = shown.slice(0, max - 3);
+  const space = shown.lastIndexOf(' ');
+  return (space > max * 0.6 ? shown.slice(0, space) : shown).replace(/[\s,;:]+$/, '') + '...';
 }
 
 /** What the person said: the last user message, whether its content is text or parts. */
@@ -150,7 +151,7 @@ async function ask(text, puente) {
   let from = owed?.from;
   // With an earlier turn still open or unanswered, this request collects that one instead of piling a second question on it.
   if (from === undefined) {
-    if (rt.pending.size) return `Hay algo esperando tu aprobación en Puente: ${puente.describe([...rt.pending.values()].at(-1).req)}`;
+    if (rt.pending.size) return t('Something is waiting for your approval in Puente: {what}', { what: puente.describe([...rt.pending.values()].at(-1).req) });
     from = rt.loadItems().length;
     if (!rt.running) rt.send(text, [], { via: 'glasses' });
   }
@@ -159,12 +160,12 @@ async function ask(text, puente) {
   const until = Date.now() + WAIT_MS;
   while (Date.now() < until && !settled(rt)) await new Promise((r) => setTimeout(r, 250));
 
-  if (rt.pending.size) return `Necesito tu aprobación en Puente para seguir: ${puente.describe([...rt.pending.values()].at(-1).req)}`;
-  if (rt.running) return 'Sigo trabajando en eso. Pregúntame de nuevo en un momento.';
+  if (rt.pending.size) return t('I need your approval in Puente to continue: {what}', { what: puente.describe([...rt.pending.values()].at(-1).req) });
+  if (rt.running) return t('I am still working on that. Ask me again in a moment.');
   owed = null;
   const answer = rt.loadItems().slice(from).reverse().find((i) => i.kind === 'assistant' && i.text?.trim())?.text;
   if (answer) return answer;
-  return rt.agent.error ? `No pude contestar: ${rt.agent.error}` : 'Terminé, pero no tengo nada que decir.';
+  return rt.agent.error ? t('I could not answer: {error}', { error: rt.agent.error }) : t('I finished, but I have nothing to say.');
 }
 
 /** Answer a request from the Even app. */
@@ -198,7 +199,7 @@ export async function handleGlasses(req, res, puente) {
     mine.promise = ask(text, puente)
       .catch((err) => {
         console.error('[glasses]', err);
-        return `Puente no pudo atender esto: ${err.message}`;
+        return t('Puente could not handle this: {error}', { error: err.message });
       })
       .finally(() => {
         mine.open = false;

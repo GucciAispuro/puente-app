@@ -6,6 +6,7 @@ import { BotAvatar } from './BotAvatar';
 import { Permission, removalItems } from './AgentView';
 import { ContextMeter, Elapsed, Menu, Orb, orbFor } from './ui';
 import { STATUS_LABEL, fmtAgo, fmtCost, ownUsd, planUse } from './format';
+import { t, tc } from './i18n';
 import { cmd, enableNotifications, loadOthers, openExternal, openModal, pushSupport, selectAgent, set, useStore, visitHost, type Agent, type Project, type RemoteAgent, type RemoteHost, type Status } from './store';
 
 const Demo = lazy(() => import('./Demo'));
@@ -13,12 +14,10 @@ const Demo = lazy(() => import('./Demo'));
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
 
 const GROUPS: { title: string; statuses: Status[] }[] = [
-  { title: 'Trabajando', statuses: ['thinking', 'working'] },
-  { title: 'Listos para revisar', statuses: ['done'] },
-  { title: 'Quietos', statuses: ['idle'] },
+  { title: t('Working'), statuses: ['thinking', 'working'] },
+  { title: t('Ready for review'), statuses: ['done'] },
+  { title: tc('group', 'Idle'), statuses: ['idle'] },
 ];
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function Overview() {
   const onAddProject = () => openModal({ kind: 'add' });
@@ -50,24 +49,32 @@ export function Overview() {
 
   const working = count(['thinking', 'working']);
   const summary = fleet.length
-    ? [working ? plural(working, 'trabajando', 'trabajando') : null, needs.length ? plural(needs.length, 'te necesita', 'te necesitan') : null, !working && !needs.length ? 'Nadie trabajando' : null, `${fmtCost(cost)} en total`, ...(others ?? []).filter((h) => h.agents.length).map((h) => `${h.agents.length} en ${h.name}`)]
+    ? [
+        working ? t('{n} working', { n: working }) : null,
+        needs.length ? (needs.length === 1 ? t('{n} needs you', { n: needs.length }) : t('{n} need you', { n: needs.length })) : null,
+        !working && !needs.length ? t('No one working') : null,
+        t('{cost} total', { cost: fmtCost(cost) }),
+        ...(others ?? []).filter((h) => h.agents.length).map((h) => t('{n} on {host}', { n: h.agents.length, host: h.name })),
+      ]
         .filter(Boolean)
         .join(' · ')
-    : plural(mine.length, 'proyecto', 'proyectos');
+    : mine.length === 1
+      ? t('{n} project', { n: mine.length })
+      : t('{n} projects', { n: mine.length });
 
   return (
     <section className="overview">
       <header className="page-head">
-        <button className="icon-btn nav-toggle" aria-label="Abrir navegación" onClick={() => set({ navOpen: true })}>
+        <button className="icon-btn nav-toggle" aria-label={t('Open navigation')} onClick={() => set({ navOpen: true })}>
           <MenuIcon {...ICON} />
         </button>
         <div>
-          <h1>{workspace?.name ?? 'Resumen'}</h1>
+          <h1>{workspace?.name ?? t('Overview')}</h1>
           <p>{summary}</p>
         </div>
-        <button className="btn" onClick={onAddProject} title="Agregar proyecto" aria-label="Agregar proyecto">
+        <button className="btn" onClick={onAddProject} title={t('Add project')} aria-label={t('Add project')}>
           <FolderPlus {...ICON} />
-          <span>Agregar proyecto</span>
+          <span>{t('Add project')}</span>
         </button>
       </header>
 
@@ -77,12 +84,12 @@ export function Overview() {
           <Welcome onAddProject={onAddProject} />
         ) : fleet.length === 0 && !mixed ? (
           <div className="empty">
-            <p>Todavía no hay agentes en este workspace</p>
+            <p>{t('No agents in this workspace yet')}</p>
             <div className="empty-actions">
               {mine.slice(0, 4).map((p) => (
                 <button key={p.id} className="btn" onClick={() => cmd('createAgent', { projectId: p.id })}>
                   <Plus {...ICON} />
-                  <span>Agente en {p.name}</span>
+                  <span>{t('Agent in {name}', { name: p.name })}</span>
                 </button>
               ))}
             </div>
@@ -92,7 +99,7 @@ export function Overview() {
             {needs.length + awayNeeds.length > 0 && (
               <section className="fleet-group inbox">
                 <h2>
-                  Te necesitan
+                  {tc('group', 'Needs you')}
                   <span className="mono">{needs.length + awayNeeds.length}</span>
                 </h2>
                 {needs.map((a) => (
@@ -142,11 +149,11 @@ function OtherAgents() {
   const noModel = hermes.gateway !== 'down' && hermes.trouble === 'no-model';
   return (
     <section className="fleet-group other-agents">
-      <h2>Otros agentes</h2>
+      <h2>{t('Other agents')}</h2>
       <div className="fleet">
         {hermes.installed && (
           <article className="card">
-            <button className="card-open" onClick={() => openExternal('hermes')} aria-label="Abrir Hermes" />
+            <button className="card-open" onClick={() => openExternal('hermes')} aria-label={t('Open {name}', { name: 'Hermes' })} />
             <div className="card-top">
               <span className="ext-badge">H</span>
               <div className="card-id">
@@ -156,16 +163,16 @@ function OtherAgents() {
             </div>
             <p className="card-line">
               <i className={`ext-dot ext-${noModel ? 'unknown' : hermes.gateway}`} />
-              {hermes.busy ? 'Contestando un mensaje' : noModel ? 'Sin modelo configurado' : hermes.gateway === 'up' ? 'Gateway activo' : hermes.gateway === 'down' ? 'Gateway detenido' : 'No se sabe si el gateway corre'}
+              {hermes.busy ? t('Answering a message') : noModel ? t('No model configured') : hermes.gateway === 'up' ? t('Gateway running') : hermes.gateway === 'down' ? t('Gateway stopped') : t('Unknown whether the gateway is running')}
             </p>
             <div className="card-foot">
-              <span>{hermes.apiUp ? 'Chat con memoria' : hermes.apiEnabled ? 'Su servidor API no responde' : 'Servidor API sin activar'}</span>
+              <span>{hermes.apiUp ? t('Chat with memory') : hermes.apiEnabled ? t('Its API server is not responding') : t('API server not enabled')}</span>
             </div>
           </article>
         )}
         {grok.installed && (
           <article className="card">
-            <button className="card-open" onClick={() => openExternal('grok')} aria-label="Abrir Grok Bot" />
+            <button className="card-open" onClick={() => openExternal('grok')} aria-label={t('Open {name}', { name: 'Grok Bot' })} />
             <div className="card-top">
               <span className="ext-badge">G</span>
               <div className="card-id">
@@ -175,10 +182,10 @@ function OtherAgents() {
             </div>
             <p className="card-line">
               <i className={`ext-dot ext-${grok.running ? 'up' : 'down'}`} />
-              {grok.running ? 'La app está abierta' : 'La app está cerrada'}
+              {grok.running ? t('The app is open') : t('The app is closed')}
             </p>
             <div className="card-foot">
-              <span>Solo se le puede dejar un mensaje escrito</span>
+              <span>{t('You can only leave it a written message')}</span>
             </div>
           </article>
         )}
@@ -198,19 +205,19 @@ function PushHint() {
     <aside className="push-hint">
       <BellRing {...ICON} />
       <div>
-        <h2>Avisos en este dispositivo</h2>
+        <h2>{t('Notifications on this device')}</h2>
         {support === 'install' ? (
-          <p>Para que Puente te avise con la app cerrada, agrégalo a la pantalla de inicio: toca Compartir y luego «Agregar a inicio». Después ábrelo desde ese icono y activa los avisos.</p>
+          <p>{t('For Puente to notify you with the app closed, add it to your home screen: tap Share, then "Add to Home Screen". After that, open it from that icon and turn on notifications.')}</p>
         ) : (
-          <p>Recibe un aviso cuando un agente te necesite o termine, aunque Puente esté cerrado.</p>
+          <p>{t('Get a notification when an agent needs you or finishes, even with Puente closed.')}</p>
         )}
         {support === 'ready' && (
           <button className="btn btn-primary" onClick={enableNotifications}>
-            Activar avisos
+            {t('Turn on notifications')}
           </button>
         )}
       </div>
-      <button className="icon-btn" aria-label="Ahora no" title="Ahora no" onClick={() => set({ pushHintOff: true })}>
+      <button className="icon-btn" aria-label={t('Not now')} title={t('Not now')} onClick={() => set({ pushHintOff: true })}>
         <X {...ICON} />
       </button>
     </aside>
@@ -226,15 +233,15 @@ function Need({ agent, project }: { agent: Agent; project: Project }) {
         <span className="need-title">{agent.title}</span>
         <span className="need-project">{project.name}</span>
         <span className="need-open">
-          Abrir
+          {tc('verb', 'Open')}
           <ChevronRight size={14} strokeWidth={1.5} />
         </span>
       </button>
       {agent.status === 'blocked' ? (
         <div className="ask ask-error">
           <div className="ask-head">
-            <h3>Se detuvo con un error</h3>
-            <p>{agent.error || 'Abre la conversación para ver qué pasó'}</p>
+            <h3>{t('Stopped with an error')}</h3>
+            <p>{agent.error || t('Open the conversation to see what happened')}</p>
           </div>
         </div>
       ) : (
@@ -247,7 +254,7 @@ function Need({ agent, project }: { agent: Agent; project: Project }) {
 /** Where an agent runs, for lists that mix machines. */
 function Where({ name, here }: { name: string; here?: boolean }) {
   return (
-    <span className={`where ${here ? 'where-here' : ''}`} title={here ? 'Corre en esta máquina' : `Corre en ${name}`}>
+    <span className={`where ${here ? 'where-here' : ''}`} title={here ? t('Runs on this machine') : t('Runs on {name}', { name })}>
       <Laptop size={11} strokeWidth={1.5} />
       {name}
     </span>
@@ -257,10 +264,10 @@ function Where({ name, here }: { name: string; here?: boolean }) {
 /** An agent of another machine. Opening it shows that machine's Puente, on that agent. */
 function AwayCard({ host, agent }: { host: RemoteHost; agent: RemoteAgent }) {
   const running = agent.status === 'thinking' || agent.status === 'working';
-  const line = running ? agent.activity || STATUS_LABEL[agent.status] : agent.summary || `Última actividad ${fmtAgo(agent.updatedAt)}`;
+  const line = running ? agent.activity || STATUS_LABEL[agent.status] : agent.summary || t('Last active {when}', { when: fmtAgo(agent.updatedAt) });
   return (
     <article className={`card card-${agent.status} card-away`}>
-      <button className="card-open" onClick={() => visitHost(host, agent.id)} aria-label={`Abrir ${agent.title} en ${host.name}`} />
+      <button className="card-open" onClick={() => visitHost(host, agent.id)} aria-label={t('Open {name} on {host}', { name: agent.title, host: host.name })} />
       <div className="card-top">
         <BotAvatar avatar={agent.avatar} status={agent.status} size={56} />
         <div className="card-id">
@@ -293,14 +300,14 @@ function AwayNeed({ host, agent }: { host: RemoteHost; agent: RemoteAgent }) {
           {agent.project} <Where name={host.name} />
         </span>
         <span className="need-open">
-          Abrir en {host.name}
+          {t('Open on {host}', { host: host.name })}
           <ChevronRight size={14} strokeWidth={1.5} />
         </span>
       </button>
       <div className={`ask ${agent.status === 'blocked' ? 'ask-error' : ''}`}>
         <div className="ask-head">
-          <h3>{agent.status === 'blocked' ? 'Se detuvo con un error' : agent.waitingOn || 'Espera tu respuesta'}</h3>
-          <p>{agent.status === 'blocked' ? agent.error || `Abre la conversación en ${host.name} para ver qué pasó` : `Se contesta en ${host.name}: las aprobaciones no viajan de una máquina a otra.`}</p>
+          <h3>{agent.status === 'blocked' ? t('Stopped with an error') : agent.waitingOn || t('Waiting for your answer')}</h3>
+          <p>{agent.status === 'blocked' ? agent.error || t('Open the conversation on {host} to see what happened', { host: host.name }) : t('Answer it on {host}: approvals do not travel between machines.', { host: host.name })}</p>
         </div>
       </div>
     </article>
@@ -313,16 +320,16 @@ function AwayNotes({ hosts }: { hosts: RemoteHost[] | null }) {
   if (!quiet.length) return null;
   return (
     <p className="machine-note away-note">
-      {quiet.map((h) => (h.note === 'old' ? `${h.name} tiene un Puente anterior a esta lista: actualízalo allá para ver aquí sus agentes.` : `${h.name} está encendida, pero su Puente no contestó la lista de agentes.`)).join(' ')}
+      {quiet.map((h) => (h.note === 'old' ? t('{host} runs a Puente from before this list existed: update it there to see its agents here.', { host: h.name }) : t('{host} is on, but its Puente did not return its list of agents.', { host: h.name }))).join(' ')}
     </p>
   );
 }
 
 function AgentCard({ agent, project, where = '' }: { agent: Agent; project: Project; where?: string }) {
-  const line = agent.running ? agent.activity || STATUS_LABEL[agent.status] : agent.summary || (agent.sessionId ? `Última actividad ${fmtAgo(agent.updatedAt)}` : 'Sin instrucciones todavía');
+  const line = agent.running ? agent.activity || STATUS_LABEL[agent.status] : agent.summary || (agent.sessionId ? t('Last active {when}', { when: fmtAgo(agent.updatedAt) }) : t('No instructions yet'));
   return (
     <article className={`card card-${agent.status}`}>
-      <button className="card-open" onClick={() => selectAgent(agent.id)} aria-label={`Abrir ${agent.title}`} />
+      <button className="card-open" onClick={() => selectAgent(agent.id)} aria-label={t('Open {name}', { name: agent.title })} />
       <div className="card-top">
         <BotAvatar avatar={agent.avatar} status={agent.status} size={56} />
         <div className="card-id">
@@ -335,7 +342,7 @@ function AgentCard({ agent, project, where = '' }: { agent: Agent; project: Proj
           </p>
         </div>
         {agent.running && (
-          <button className="icon-btn card-stop" title="Interrumpir" aria-label="Interrumpir" onClick={() => cmd('interrupt', { agentId: agent.id })}>
+          <button className="icon-btn card-stop" title={t('Interrupt')} aria-label={t('Interrupt')} onClick={() => cmd('interrupt', { agentId: agent.id })}>
             <Square size={12} strokeWidth={0} fill="currentColor" />
           </button>
         )}
@@ -345,7 +352,7 @@ function AgentCard({ agent, project, where = '' }: { agent: Agent; project: Proj
           width={280}
           trigger={(p) => (
             // The card itself is one big button underneath: this one sits above it.
-            <button {...p} className="icon-btn" style={{ position: 'relative', pointerEvents: 'auto' }} title="Archivar o eliminar" aria-label={`Archivar o eliminar ${agent.title}`}>
+            <button {...p} className="icon-btn" style={{ position: 'relative', pointerEvents: 'auto' }} title={t('Archive or delete')} aria-label={t('Archive or delete {name}', { name: agent.title })}>
               <MoreHorizontal size={16} strokeWidth={1.5} />
             </button>
           )}
@@ -371,16 +378,16 @@ function Welcome({ onAddProject }: { onAddProject: () => void }) {
   return (
     <div className="welcome">
       <div className="welcome-copy">
-        <h2>Tus agentes en un solo lugar</h2>
-        <p>Conecta una cuenta de agente y agrega una carpeta de esta máquina para empezar.</p>
+        <h2>{t('Your agents in one place')}</h2>
+        <p>{t('Connect an agent account and add a folder from this machine to get started.')}</p>
         <div className="welcome-actions">
           <button className="btn btn-primary btn-lg" onClick={() => openModal({ kind: 'subscriptions' })}>
             <UserRound {...ICON} />
-            <span>Conectar una cuenta</span>
+            <span>{t('Connect an account')}</span>
           </button>
           <button className="btn btn-lg" onClick={onAddProject}>
             <FolderPlus {...ICON} />
-            <span>Agregar proyecto</span>
+            <span>{t('Add project')}</span>
           </button>
         </div>
       </div>

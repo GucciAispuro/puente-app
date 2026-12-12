@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { t } from './i18n.mjs';
 
 export const HOME = process.env.PUENTE_HOME || path.join(os.homedir(), '.puente');
 const FILE = path.join(HOME, 'state.json');
@@ -22,7 +23,7 @@ function load() {
 }
 
 export const db = load();
-if (!db.workspaces.length) db.workspaces.push({ id: uid(), name: 'Principal' });
+if (!db.workspaces.length) db.workspaces.push({ id: uid(), name: t('Main') });
 
 let timer = null;
 export function save() {

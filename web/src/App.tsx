@@ -12,6 +12,7 @@ import { Subscriptions } from './Subscriptions';
 import { TabBar, useDrawerSwipe } from './mobile';
 import { AskHost, Toasts, Waiting } from './ui';
 import { get, openModal, set, useStore } from './store';
+import { t } from './i18n';
 
 // The office draws in 3D: its code is loaded when it is first opened.
 const Office = lazy(() => import('./Office'));
@@ -59,7 +60,7 @@ export function App() {
   if (!ready) {
     return (
       <div className="boot">
-        <Waiting text={connected ? 'Cargando' : 'Conectando con el servidor'} state="connecting" />
+        <Waiting text={connected ? t('Loading') : t('Connecting to the server')} state="connecting" />
       </div>
     );
   }
@@ -70,8 +71,8 @@ export function App() {
       <Sidebar />
       <div className="nav-scrim" onClick={() => set({ navOpen: false })} />
       <main className="main">
-        {agent && project ? <AgentView key={agent.id} agent={agent} project={project} /> : board && section === 'agents' ? <Board key={board.id} project={board} /> : section === 'office' ? <Suspense fallback={<div className="boot"><Waiting text="Abriendo la oficina" state="connecting" /></div>}><Office /></Suspense> : section === 'usage' ? <Usage /> : section === 'machine' ? <Machine /> : section === 'hermes' ? <HermesView /> : section === 'grok' ? <GrokView /> : <Overview />}
-        {!connected && <div className="offline">Sin conexión con el servidor, reintentando</div>}
+        {agent && project ? <AgentView key={agent.id} agent={agent} project={project} /> : board && section === 'agents' ? <Board key={board.id} project={board} /> : section === 'office' ? <Suspense fallback={<div className="boot"><Waiting text={t('Opening the office')} state="connecting" /></div>}><Office /></Suspense> : section === 'usage' ? <Usage /> : section === 'machine' ? <Machine /> : section === 'hermes' ? <HermesView /> : section === 'grok' ? <GrokView /> : <Overview />}
+        {!connected && <div className="offline">{t('No connection to the server, retrying')}</div>}
       </main>
       {!(agent && project) && <TabBar />}
       {modal?.kind === 'add' && <FolderPicker onClose={close} />}

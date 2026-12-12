@@ -8,6 +8,7 @@ import { Tabs } from './fx';
 import { Waiting } from './ui';
 import { fmtCost, fmtCostBrief, fmtTokens, fmtTokensBrief } from './format';
 import { api, selectAgent, set, useStore } from './store';
+import { lang, locale, t } from './i18n';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
 const HOUR = 3_600_000;
@@ -19,24 +20,31 @@ type Data = { rows: Row[]; agents: Record<string, { title: string; p: string }>;
 
 type Range = 'day' | 'week' | 'month' | 'all';
 const RANGES: { id: Range; label: string }[] = [
-  { id: 'day', label: 'Hoy' },
-  { id: 'week', label: 'Semana' },
-  { id: 'month', label: 'Mes' },
-  { id: 'all', label: 'Todo' },
+  { id: 'day', label: t('Today') },
+  { id: 'week', label: t('Week') },
+  { id: 'month', label: t('Month') },
+  { id: 'all', label: t('All time') },
 ];
-const BEFORE: Record<Range, string> = { day: 'que ayer', week: 'que los 7 días anteriores', month: 'que los 30 días anteriores', all: '' };
+/** "+12% vs. yesterday": a change against the stretch of the same length before the range. There is none for 'all'. */
+const versus = (range: Range, change: string) => (range === 'day' ? t('{change} vs. yesterday', { change }) : range === 'week' ? t('{change} vs. the previous 7 days', { change }) : t('{change} vs. the previous 30 days', { change }));
 
 type Metric = 'tokens' | 'usd';
 type Dim = 'model' | 'project';
+type Unit = 'hour' | 'day' | 'week' | 'month';
+/** The chart's heading: what is measured and how the time axis is cut. */
+const PER: Record<Metric, Record<Unit, string>> = {
+  tokens: { hour: t('Tokens per hour'), day: t('Tokens per day'), week: t('Tokens per week'), month: t('Tokens per month') },
+  usd: { hour: t('Cost per hour'), day: t('Cost per day'), week: t('Cost per week'), month: t('Cost per month') },
+};
 
 const PLAN: Record<Plan, string> = { claude: 'Claude', chatgpt: 'ChatGPT', google: 'Google' };
 const cap = (w: string) => (w ? w[0].toUpperCase() + w.slice(1) : w);
 
 /** "claude-opus-5-5" → "Opus 5.5", "gpt-6.2-sol" → "GPT-6.2 Sol". */
 function modelName(plan: Plan, m: string) {
-  if (m === 'codex?') return 'Codex, modelo sin registrar';
-  if (m === 'claude?') return 'Claude, modelo sin registrar';
-  if (m === 'unknown' || m === 'default' || !m) return `${plan === 'claude' ? 'Claude' : plan === 'chatgpt' ? 'Codex' : 'Gemini'}, modelo por defecto`;
+  if (m === 'codex?') return t('{engine}, model not recorded', { engine: 'Codex' });
+  if (m === 'claude?') return t('{engine}, model not recorded', { engine: 'Claude' });
+  if (m === 'unknown' || m === 'default' || !m) return t('{engine}, default model', { engine: plan === 'claude' ? 'Claude' : plan === 'chatgpt' ? 'Codex' : 'Gemini' });
   if (plan === 'claude') {
     const x = m.replace(/^claude-/, '').match(/^([a-z]+)(?:-(\d+))?(?:-(\d+))?/);
     return x ? `${cap(x[1])}${x[2] ? ` ${x[2]}${x[3] ? `.${x[3]}` : ''}` : ''}` : m;
@@ -65,28 +73,29 @@ const daysBefore = (ts: number, days: number) => {
   d.setDate(d.getDate() - days);
   return d.getTime();
 };
-const dayLabel = (ts: number) => new Date(ts).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }).replace('.', '');
+// "12 dic" in Spanish, "Dec 12" in English. Some systems abbreviate the Spanish month with a period; it goes.
+const dayLabel = (ts: number) => new Date(ts).toLocaleDateString(locale, { day: 'numeric', month: 'short' }).replace('.', '');
 
 type Bucket = { label: string; long: string };
 /** The window a range covers and how its time axis is cut. `at` gives the bucket of a moment. */
-function windowOf(range: Range, now: number, first: number): { start: number; prev: number; unit: 'hora' | 'día' | 'semana' | 'mes'; buckets: Bucket[]; at: (ts: number) => number } {
+function windowOf(range: Range, now: number, first: number): { start: number; prev: number; unit: Unit; buckets: Bucket[]; at: (ts: number) => number } {
   const today = midnight(now);
   if (range === 'day') {
     return {
       start: today,
       prev: daysBefore(today, 1),
-      unit: 'hora',
-      buckets: Array.from({ length: 24 }, (_, h) => ({ label: `${h}`, long: `Hoy, ${h}:00 a ${h + 1}:00` })),
+      unit: 'hour',
+      buckets: Array.from({ length: 24 }, (_, h) => ({ label: `${h}`, long: t('Today, {from}:00 to {to}:00', { from: h, to: h + 1 }) })),
       at: (ts) => new Date(ts).getHours(),
     };
   }
   const daily = (start: number, n: number, prev: number) => ({
     start,
     prev,
-    unit: 'día' as const,
+    unit: 'day' as const,
     buckets: Array.from({ length: n }, (_, i) => {
       const ts = daysBefore(start, -i);
-      return { label: dayLabel(ts), long: new Date(ts).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }) };
+      return { label: dayLabel(ts), long: new Date(ts).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' }) };
     }),
     at: (ts: number) => Math.round((midnight(ts) - start) / DAY),
   });
@@ -100,8 +109,8 @@ function windowOf(range: Range, now: number, first: number): { start: number; pr
     return {
       start,
       prev: start,
-      unit: 'semana',
-      buckets: Array.from({ length: weeks }, (_, i) => ({ label: dayLabel(daysBefore(start, -7 * i)), long: `Semana del ${dayLabel(daysBefore(start, -7 * i))}` })),
+      unit: 'week',
+      buckets: Array.from({ length: weeks }, (_, i) => ({ label: dayLabel(daysBefore(start, -7 * i)), long: t('Week of {date}', { date: dayLabel(daysBefore(start, -7 * i)) }) })),
       at: (ts) => Math.floor(Math.round((midnight(ts) - start) / DAY) / 7),
     };
   }
@@ -110,10 +119,11 @@ function windowOf(range: Range, now: number, first: number): { start: number; pr
   return {
     start,
     prev: start,
-    unit: 'mes',
+    unit: 'month',
     buckets: Array.from({ length: months }, (_, i) => {
       const d = new Date(d0.getFullYear(), d0.getMonth() + i, 1);
-      return { label: d.toLocaleDateString('es-MX', { month: 'short', year: '2-digit' }).replace('.', ''), long: d.toLocaleDateString('es-MX', { month: 'long', year: 'numeric' }) };
+      // Spanish reads "dic 26". In English "Dec 26" would pass for a day of the month, so the year goes in full: "Dec 2026".
+      return { label: d.toLocaleDateString(locale, { month: 'short', year: lang === 'es' ? '2-digit' : 'numeric' }).replace('.', ''), long: d.toLocaleDateString(locale, { month: 'long', year: 'numeric' }) };
     }),
     at: (ts) => {
       const d = new Date(ts);
@@ -136,7 +146,7 @@ type Entity = { id: string; name: string; hint: string; color: string };
 /**
  * Who gets which color. The order is by use since the beginning and not by the
  * range on screen, so a model keeps its color when the range or a filter
- * changes. Past the palette's slots the rest share one grey as "Otros".
+ * changes. Past the palette's slots the rest share one grey as "Other".
  */
 function entities(rows: Row[], dim: Dim, data: Data): Map<string, Entity> {
   const total = new Map<string, { t: number; row: Row }>();
@@ -150,7 +160,7 @@ function entities(rows: Row[], dim: Dim, data: Data): Map<string, Entity> {
   [...total.entries()]
     .sort((x, y) => y[1].t - x[1].t)
     .forEach(([id, e], k) => {
-      const name = dim === 'model' ? modelName(e.row.plan, e.row.m) : data.projects[id] || 'Proyecto eliminado';
+      const name = dim === 'model' ? modelName(e.row.plan, e.row.m) : data.projects[id] || t('Deleted project');
       out.set(id, { id, name, hint: dim === 'model' ? PLAN[e.row.plan] : '', color: k < SLOTS ? `var(--series-${k + 1})` : 'var(--series-other)' });
     });
   return out;
@@ -207,12 +217,12 @@ export function Usage() {
 
   const head = (
     <header className="page-head">
-      <button className="icon-btn nav-toggle" aria-label="Abrir navegación" onClick={() => set({ navOpen: true })}>
+      <button className="icon-btn nav-toggle" aria-label={t('Open navigation')} onClick={() => set({ navOpen: true })}>
         <MenuIcon {...ICON} />
       </button>
       <div>
-        <h1>Uso</h1>
-        <p>Qué modelos y qué proyectos se llevan los tokens</p>
+        <h1>{t('Usage')}</h1>
+        <p>{t('Which models and projects the tokens go to')}</p>
       </div>
     </header>
   );
@@ -222,7 +232,7 @@ export function Usage() {
       <section className="usage">
         {head}
         <div className="page">
-          <div className="empty">{failed ? <p>Este Puente todavía no sabe contar el uso. Reinícialo para que cargue la versión nueva.</p> : <Waiting text="Sumando el uso" state="connecting" />}</div>
+          <div className="empty">{failed ? <p>{t('This Puente does not know how to count usage yet. Restart it so it loads the new version.')}</p> : <Waiting text={t('Adding up the usage')} state="connecting" />}</div>
         </div>
       </section>
     );
@@ -239,7 +249,7 @@ export function Usage() {
     const is = sum(rows, m);
     if (range === 'all' || !(was > 0)) return '';
     const change = (is - was) / was;
-    return `${change >= 0 ? '+' : '−'}${Math.abs(change) >= 10 ? `${Math.round(Math.abs(change) + 1)}×` : `${Math.round(Math.abs(change) * 100)}%`} ${BEFORE[range]}`;
+    return versus(range, `${change >= 0 ? '+' : '−'}${Math.abs(change) >= 10 ? `${Math.round(Math.abs(change) + 1)}×` : `${Math.round(Math.abs(change) * 100)}%`}`);
   };
   const group = (list: Row[], key: (r: Row) => string) => {
     const by = new Map<string, Row[]>();
@@ -252,8 +262,9 @@ export function Usage() {
   const top = (list: { id: string; value: number }[], names: Map<string, Entity>) => (list[0]?.value > 0 ? { name: names.get(list[0].id)?.name || '', share: pct(list[0].value, list.reduce((n, x) => n + x.value, 0)) } : null);
   const topModel = top(group(rows, modelId), models);
   const topProject = top(group(rows, projectOf), projects);
+  const shareOf = (share: string) => (metric === 'usd' ? t('{share} of the cost', { share }) : t('{share} of the tokens', { share }));
   const rebuilt = rows.some((r) => r.est);
-  const filters = [onlyProject && { label: projects.get(onlyProject)?.name || 'Proyecto', clear: () => setOnlyProject(null) }, onlyModel && { label: models.get(onlyModel)?.name || 'Modelo', clear: () => setOnlyModel(null) }].filter(Boolean) as { label: string; clear: () => void }[];
+  const filters = [onlyProject && { label: projects.get(onlyProject)?.name || t('Project'), clear: () => setOnlyProject(null) }, onlyModel && { label: models.get(onlyModel)?.name || t('Model'), clear: () => setOnlyModel(null) }].filter(Boolean) as { label: string; clear: () => void }[];
 
   return (
     <section className="usage">
@@ -264,13 +275,13 @@ export function Usage() {
           <Tabs
             tabs={[
               { id: 'tokens', label: 'Tokens' },
-              { id: 'usd', label: 'Costo' },
+              { id: 'usd', label: t('Cost') },
             ]}
             value={metric}
             onChange={chooseMetric}
           />
           {filters.map((f) => (
-            <button key={f.label} className="use-filter" onClick={f.clear} title="Quitar el filtro">
+            <button key={f.label} className="use-filter" onClick={f.clear} title={t('Remove the filter')}>
               <span>{f.label}</span>
               <X size={14} strokeWidth={1.5} />
             </button>
@@ -279,26 +290,26 @@ export function Usage() {
 
         {data.rows.length === 0 ? (
           <div className="empty">
-            <p>Todavía no hay uso registrado. Aparece aquí en cuanto un agente termine un turno.</p>
+            <p>{t('No usage recorded yet. It shows up here as soon as an agent finishes a turn.')}</p>
           </div>
         ) : (
           <>
             <div className="use-tiles">
-              <Tile label="Tokens" value={fmtTokensBrief(Math.round(tokens))} note={delta('tokens') || (splitKnown ? `${fmtTokensBrief(split.o)} de salida` : '')} title={splitKnown ? `${fmtTokens(split.i)} de entrada · ${fmtTokens(split.c)} leídos de caché · ${fmtTokens(split.o)} de salida` : undefined} />
-              <Tile label="Costo a precio de API" value={fmtCostBrief(usd)} note={delta('usd') || 'Estimado para Codex y Antigravity'} title="Claude Code reporta el importe. Puente estima el de Codex y Antigravity con los precios públicos. Cada proveedor aplica la facturación de la cuenta configurada." />
-              <Tile label="Modelo más usado" value={topModel?.name || '—'} note={topModel ? `${topModel.share} ${metric === 'usd' ? 'del costo' : 'de los tokens'}` : ''} text />
-              <Tile label="Proyecto que más usa" value={topProject?.name || '—'} note={topProject ? `${topProject.share} ${metric === 'usd' ? 'del costo' : 'de los tokens'}` : ''} text />
+              <Tile label="Tokens" value={fmtTokensBrief(Math.round(tokens))} note={delta('tokens') || (splitKnown ? t('{tokens} output', { tokens: fmtTokensBrief(split.o) }) : '')} title={splitKnown ? t('{input} input · {cached} read from cache · {output} output', { input: fmtTokens(split.i), cached: fmtTokens(split.c), output: fmtTokens(split.o) }) : undefined} />
+              <Tile label={t('Cost at API prices')} value={fmtCostBrief(usd)} note={delta('usd') || t('Estimated for Codex and Antigravity')} title={t('Claude Code reports the amount. Puente estimates it for Codex and Antigravity from public prices. Each provider bills according to the account that is set up.')} />
+              <Tile label={t('Most used model')} value={topModel?.name || '—'} note={topModel ? shareOf(topModel.share) : ''} text />
+              <Tile label={t('Project that uses the most')} value={topProject?.name || '—'} note={topProject ? shareOf(topProject.share) : ''} text />
             </div>
 
             <section className="use-card">
               <header className="use-card-head">
-                <h2>{metric === 'usd' ? 'Costo' : 'Tokens'} por {win.unit}</h2>
-                <div className="use-seg" role="group" aria-label="Separar las barras">
+                <h2>{PER[metric][win.unit]}</h2>
+                <div className="use-seg" role="group" aria-label={t('Split the bars')}>
                   <button className={dim === 'model' ? 'on' : ''} aria-pressed={dim === 'model'} onClick={() => setDim('model')}>
-                    Por modelo
+                    {t('By model')}
                   </button>
                   <button className={dim === 'project' ? 'on' : ''} aria-pressed={dim === 'project'} onClick={() => setDim('project')}>
-                    Por proyecto
+                    {t('By project')}
                   </button>
                 </div>
               </header>
@@ -308,7 +319,7 @@ export function Usage() {
             <div className="use-split">
               <section className="use-card">
                 <header className="use-card-head">
-                  <h2>Modelos</h2>
+                  <h2>{t('Models')}</h2>
                   <span>{total > 0 ? fmt(sum(view.forModels, metric), metric) : ''}</span>
                 </header>
                 <Ranking
@@ -321,8 +332,8 @@ export function Usage() {
               </section>
               <section className="use-card">
                 <header className="use-card-head">
-                  <h2>Proyectos</h2>
-                  <span>{byProject.length > 1 ? `${byProject.length} con uso` : ''}</span>
+                  <h2>{t('Projects')}</h2>
+                  <span>{byProject.length > 1 ? t('{n} with usage', { n: byProject.length }) : ''}</span>
                 </header>
                 <Ranking
                   items={byProject.map((x) => ({
@@ -340,7 +351,7 @@ export function Usage() {
 
             <section className="use-card">
               <header className="use-card-head">
-                <h2>Agentes que más usaron</h2>
+                <h2>{t('Agents that used the most')}</h2>
               </header>
               <ol className="use-rank use-agents">
                 {byAgent.map((x) => {
@@ -348,8 +359,8 @@ export function Usage() {
                   const body = (
                     <>
                       <span className="use-name">
-                        <b>{data.agents[x.id]?.title || 'Agente eliminado'}</b>
-                        <i>{projects.get(projectOf(x.rows[0]))?.name}{alive ? '' : ' · eliminado'}</i>
+                        <b>{data.agents[x.id]?.title || t('Deleted agent')}</b>
+                        <i>{alive ? projects.get(projectOf(x.rows[0]))?.name : t('{project} · deleted', { project: projects.get(projectOf(x.rows[0]))?.name ?? '' })}</i>
                       </span>
                       <span className="use-val mono">{fmt(x.value, metric)}</span>
                       <span className="use-sub mono">{metric === 'usd' ? `${fmtTokensBrief(Math.round(x.tokens))} tokens` : fmtCost(x.usd)}</span>
@@ -362,8 +373,8 @@ export function Usage() {
 
             <p className="use-note">
               {rebuilt &&
-                `Lo anterior al ${dayLabel(data.exactSince || Date.now())} es una reconstrucción: Puente solo guardaba el total de cada agente, así que se repartió entre sus turnos y se le asignó el modelo que el agente tiene configurado. Los totales son exactos; el reparto por día y por modelo es aproximado, y lo de agentes eliminados antes no aparece. `}
-              Los tokens incluyen los leídos de caché, que son la mayoría y los más baratos: por eso tokens y costo no ordenan igual a los modelos.
+                t("Everything before {date} is a reconstruction: Puente only kept each agent's total, so it was spread across the agent's turns and given the model the agent has set. The totals are exact; the split by day and by model is approximate, and usage by agents deleted before then does not appear. ", { date: dayLabel(data.exactSince || Date.now()) })}
+              {t('Tokens include the ones read from cache, which are most of them and the cheapest: that is why tokens and cost do not rank the models the same way.')}
             </p>
           </>
         )}
@@ -372,13 +383,13 @@ export function Usage() {
   );
 }
 
-/** Segments that share the "Otros" grey become one. */
+/** Segments that share the "Other" grey become one. */
 function mergeOther<T extends { color: string; value: number }>(parts: T[]): T[] {
   const out: T[] = [];
   for (const p of parts) {
     const same = p.color === 'var(--series-other)' ? out.find((o) => o.color === p.color) : undefined;
     if (same) same.value += p.value;
-    else out.push({ ...p, ...(p.color === 'var(--series-other)' ? { name: 'Otros' } : {}) });
+    else out.push({ ...p, ...(p.color === 'var(--series-other)' ? { name: t('Other') } : {}) });
   }
   return out;
 }
@@ -399,14 +410,14 @@ type Ranked = { id: string; entity: Entity; value: number; tokens: number; usd: 
 function Ranking({ items, metric, selected, onPick, swatch }: { items: Ranked[]; metric: Metric; selected: string | null; onPick: (id: string) => void; swatch?: boolean }) {
   const max = items[0]?.value || 0;
   const whole = items.reduce((n, x) => n + x.value, 0);
-  if (!(max > 0)) return <p className="use-none">Sin uso en este periodo</p>;
+  if (!(max > 0)) return <p className="use-none">{t('No usage in this period')}</p>;
   return (
     <ol className="use-rank">
       {items
         .filter((x) => x.value > 0)
         .map((x) => (
           <li key={x.id}>
-            <button className={selected === x.id ? 'on' : selected ? 'off' : ''} aria-pressed={selected === x.id} onClick={() => onPick(x.id)} title={selected === x.id ? 'Quitar el filtro' : `Ver solo ${x.entity.name}`}>
+            <button className={selected === x.id ? 'on' : selected ? 'off' : ''} aria-pressed={selected === x.id} onClick={() => onPick(x.id)} title={selected === x.id ? t('Remove the filter') : t('Show only {name}', { name: x.entity.name })}>
               <span className="use-name">
                 <b>
                   {swatch && <i className="use-dot" style={{ background: x.entity.color }} />}
@@ -436,7 +447,7 @@ function Ranking({ items, metric, selected, onPick, swatch }: { items: Ranked[];
 function Timeline({ rows, win, metric, names, keyOf }: { rows: Row[]; win: ReturnType<typeof windowOf>; metric: Metric; names: Map<string, Entity>; keyOf: (r: Row) => string }) {
   const [hover, setHover] = useState<number | null>(null);
   const n = win.buckets.length;
-  // Series stack in the palette's order, the grey "Otros" on top.
+  // Series stack in the palette's order, the grey "Other" on top.
   const order = [...names.values()];
   const series: { color: string; name: string; values: number[] }[] = [];
   const slot = new Map<string, number>();
@@ -444,7 +455,7 @@ function Timeline({ rows, win, metric, names, keyOf }: { rows: Row[]; win: Retur
     const key = e.color === 'var(--series-other)' ? OTHER : e.id;
     if (!slot.has(key)) {
       slot.set(key, series.length);
-      series.push({ color: e.color, name: key === OTHER ? 'Otros' : e.name, values: Array(n).fill(0) });
+      series.push({ color: e.color, name: key === OTHER ? t('Other') : e.name, values: Array(n).fill(0) });
     }
     slot.set(e.id, slot.get(key)!);
   }
@@ -460,7 +471,7 @@ function Timeline({ rows, win, metric, names, keyOf }: { rows: Row[]; win: Retur
   const every = Math.ceil(n / (n > 12 ? 6 : 12));
   const k = hover !== null && totals[hover] > 0 ? hover : null;
 
-  if (!shown.length) return <p className="use-none">Sin uso en este periodo</p>;
+  if (!shown.length) return <p className="use-none">{t('No usage in this period')}</p>;
   return (
     <div className="use-chart">
       <ul className="use-legend">
@@ -520,7 +531,7 @@ function Timeline({ rows, win, metric, names, keyOf }: { rows: Row[]; win: Retur
         </div>
         <div className="use-x mono" aria-hidden style={{ '--n': n } as CSSProperties}>
           {win.buckets.map((b, i) => (
-            <span key={i}>{i % every === 0 ? (win.unit === 'hora' ? `${b.label} h` : b.label) : ''}</span>
+            <span key={i}>{i % every === 0 ? (win.unit === 'hour' ? t('{hour}:00', { hour: b.label }) : b.label) : ''}</span>
           ))}
         </div>
       </div>

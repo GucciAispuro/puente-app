@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { t } from './i18n.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WIN = process.platform === 'win32';
@@ -43,6 +44,6 @@ export const claudeInstalled = () => claudeBin() !== null;
 /** What the SDK's `query` needs to find Claude Code. Throws when there is nothing to run. */
 export function claudeLaunch() {
   const bin = claudeBin();
-  if (bin === null) throw new Error('Claude Code no está instalado en esta máquina. Instálalo (https://code.claude.com/docs/en/setup) o indica su ruta con PUENTE_CLAUDE_BIN.');
+  if (bin === null) throw new Error(t('Claude Code is not installed on this machine. Install it (https://code.claude.com/docs/en/setup) or set its path with PUENTE_CLAUDE_BIN.'));
   return bin ? { pathToClaudeCodeExecutable: bin } : {};
 }

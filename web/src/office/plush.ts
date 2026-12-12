@@ -8,6 +8,7 @@ import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { autoInk, botAvatarParts, botAvatarPresets, botAvatarShapes, botAvatarTypes, type BotAvatarType } from 'bot-avatars';
 import { finishTexture } from './surfaces';
+import { t } from '../i18n';
 import type { Avatar, Status } from '../store';
 
 export type Spot = { x: number; z: number };
@@ -163,7 +164,7 @@ function hullPoints(geo: THREE.BufferGeometry) {
 
 export const TAG_GAP = 0.10;
 const CHAT = ['…', '!', '?', '♪'];
-const REPLY = ['…', '!', 'ja', '?'];
+const REPLY = ['…', '!', t('ha'), '?'];
 const CODE = ['{ }', '</>', '=>', '01', '( )', '++'];
 const CONFETTI = ['#efb352', '#73d4b0', '#f18c8c', '#97aff1'];
 
@@ -241,12 +242,12 @@ type Pastime = 'rest' | 'nap' | 'phone' | 'spin' | 'fidget' | 'stretch' | 'peek'
 
 /** What each kind of agent tends to do with nothing to do, as weights. */
 const TEMPERS: { name: string; tempo: number; likes: Partial<Record<Pastime, number>> }[] = [
-  { name: 'dormilón', tempo: 0.75, likes: { nap: 6, rest: 3, stretch: 2, cooler: 1 } },
-  { name: 'sociable', tempo: 1.05, likes: { visit: 6, cooler: 3, fidget: 1, phone: 1 } },
-  { name: 'inquieto', tempo: 1.4, likes: { spin: 4, fidget: 4, cooler: 2, stretch: 1, visit: 1 } },
-  { name: 'curioso', tempo: 1, likes: { peek: 5, visit: 2, cooler: 2, phone: 1 } },
-  { name: 'tranquilo', tempo: 0.85, likes: { rest: 5, stretch: 2, cooler: 2, peek: 1 } },
-  { name: 'distraído', tempo: 1, likes: { phone: 6, spin: 1, rest: 2, cooler: 1 } },
+  { name: t('sleepy'), tempo: 0.75, likes: { nap: 6, rest: 3, stretch: 2, cooler: 1 } },
+  { name: t('sociable'), tempo: 1.05, likes: { visit: 6, cooler: 3, fidget: 1, phone: 1 } },
+  { name: t('restless'), tempo: 1.4, likes: { spin: 4, fidget: 4, cooler: 2, stretch: 1, visit: 1 } },
+  { name: t('curious'), tempo: 1, likes: { peek: 5, visit: 2, cooler: 2, phone: 1 } },
+  { name: t('calm'), tempo: 0.85, likes: { rest: 5, stretch: 2, cooler: 2, peek: 1 } },
+  { name: t('distracted'), tempo: 1, likes: { phone: 6, spin: 1, rest: 2, cooler: 1 } },
 ];
 
 type Pose = {

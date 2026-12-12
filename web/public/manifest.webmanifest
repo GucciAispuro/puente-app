@@ -1,7 +1,7 @@
 {
   "name": "Puente",
   "short_name": "Puente",
-  "description": "Consola para tus agentes de Claude Code",
+  "description": "A console for your Claude Code agents",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#141415",

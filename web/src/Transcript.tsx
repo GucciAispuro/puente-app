@@ -6,6 +6,7 @@ import { Bot, Check, ChevronRight, CircleDashed, FilePlus2, FileText, Globe, Lay
 import { fmtBytes, fmtCost, fmtDuration, fmtTokens, shortPath, findCodexModel } from './format';
 import { Dialog, Orb } from './ui';
 import { get, useStore, type Item } from './store';
+import { t, tc } from './i18n';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
 
@@ -29,29 +30,32 @@ function toolTitle(item: Item): { name: string; target: string } {
   if (name === 'mcp__puente__codex') return { name: 'Codex', target: String(input.prompt || '') };
   if (name === 'mcp__puente__claude') return { name: 'Claude Agent', target: String(input.prompt || '') };
   // The project's channel: what the agent took, let go of, or told the others.
-  if (name === 'mcp__puente__claim') return { name: 'Tomar', target: [input.what, Array.isArray(input.paths) && input.paths.join('  ')].filter(Boolean).join(' · ') };
-  if (name === 'mcp__puente__release') return { name: 'Liberar', target: 'lo que tenía tomado' };
-  if (name === 'mcp__puente__channel_post') return { name: 'Canal', target: String(input.text || '') };
-  if (name === 'mcp__puente__channel_read') return { name: 'Canal', target: 'leer quién tiene qué y los avisos nuevos' };
+  if (name === 'mcp__puente__claim') return { name: t('Claim'), target: [input.what, Array.isArray(input.paths) && input.paths.join('  ')].filter(Boolean).join(' · ') };
+  if (name === 'mcp__puente__release') return { name: t('Release'), target: t('what it had claimed') };
+  if (name === 'mcp__puente__channel_post') return { name: t('Channel'), target: String(input.text || '') };
+  if (name === 'mcp__puente__channel_read') return { name: t('Channel'), target: t('read who has what and the new notices') };
   // The agent naming its conversation, and its helpers.
-  if (name === 'mcp__puente__set_title') return { name: 'Nombre', target: String(input.title || '') };
-  if (name === 'mcp__puente__spawn_agent') return { name: input.engine === 'codex' ? 'Nuevo agente de Codex' : 'Nuevo agente', target: [input.title, input.task].filter(Boolean).join(' · ') };
-  if (name === 'mcp__puente__agent_message') return { name: 'Mensaje a su agente', target: String(input.message || '') };
-  if (name === 'mcp__puente__agents_wait') return { name: 'Esperar', target: 'a que terminen los agentes que lanzó' };
+  if (name === 'mcp__puente__set_title') return { name: t('Name'), target: String(input.title || '') };
+  if (name === 'mcp__puente__spawn_agent') return { name: input.engine === 'codex' ? t('New Codex agent') : t('New agent'), target: [input.title, input.task].filter(Boolean).join(' · ') };
+  if (name === 'mcp__puente__agent_message') return { name: t('Message to its agent'), target: String(input.message || '') };
+  if (name === 'mcp__puente__agents_wait') return { name: t('Wait'), target: t('for the agents it launched to finish') };
   if (name.startsWith('mcp__')) {
     const [, server, ...rest] = name.split('__');
     return { name: rest.join('__') || name, target: server };
   }
   if (name === 'Bash') return { name, target: input.description || input.command || '' };
   if (input.file_path) return { name, target: shortPath(String(input.file_path)) };
-  if (name === 'Grep' || name === 'Glob') return { name, target: [input.pattern, input.path && shortPath(String(input.path))].filter(Boolean).join(' en ') };
-  if (name === 'Agent' || name === 'Task') return { name: 'Subagente', target: input.description || input.subagent_type || '' };
+  if (name === 'Grep' || name === 'Glob') {
+    const where = input.path ? shortPath(String(input.path)) : '';
+    return { name, target: input.pattern && where ? t('{pattern} in {path}', { pattern: String(input.pattern), path: where }) : String(input.pattern || where || '') };
+  }
+  if (name === 'Agent' || name === 'Task') return { name: t('Subagent'), target: input.description || input.subagent_type || '' };
   if (name === 'WebFetch') return { name, target: input.url || '' };
   if (name === 'WebSearch') return { name, target: input.query || '' };
   if (name === 'Skill') return { name, target: input.skill || '' };
   if (name === 'AskUserQuestion' && Array.isArray(input.questions)) {
     const answers = Object.values(item.answers || {}).filter(Boolean);
-    return { name: 'Pregunta', target: answers.length ? answers.join(' · ') : String(input.questions[0]?.question || '') };
+    return { name: t('Question'), target: answers.length ? answers.join(' · ') : String(input.questions[0]?.question || '') };
   }
   if (name === 'ExitPlanMode') {
     const first = typeof input.plan === 'string' ? input.plan.split('\n').find((l: string) => l.trim()) || '' : '';
@@ -62,10 +66,10 @@ function toolTitle(item: Item): { name: string; target: string } {
 }
 
 function StatusMark({ status }: { status: Item['status'] }) {
-  if (status === 'running') return <Orb state="working" label="En curso" />;
-  if (status === 'error') return <X {...ICON} className="neg" aria-label="Falló" />;
-  if (status === 'denied') return <Ban {...ICON} className="muted" aria-label="Rechazado" />;
-  return <Check {...ICON} className="muted" aria-label="Hecho" />;
+  if (status === 'running') return <Orb state="working" label={t('In progress')} />;
+  if (status === 'error') return <X {...ICON} className="neg" aria-label={t('Failed')} />;
+  if (status === 'denied') return <Ban {...ICON} className="muted" aria-label={t('Denied')} />;
+  return <Check {...ICON} className="muted" aria-label={tc('status', 'Done')} />;
 }
 
 /** Line diff of an edit: the old lines, then the new ones. */
@@ -113,10 +117,10 @@ export function EditDiff({ before, after }: { before: string; after: string }) {
 function Todos({ todos }: { todos: { content: string; status: string; activeForm?: string }[] }) {
   return (
     <ul className="todos">
-      {todos.map((t, i) => (
-        <li key={i} className={`todo todo-${t.status}`}>
-          {t.status === 'completed' ? <SquareCheck {...ICON} /> : t.status === 'in_progress' ? <CircleDashed {...ICON} className="spin" /> : <Square {...ICON} />}
-          <span>{t.status === 'in_progress' ? t.activeForm || t.content : t.content}</span>
+      {todos.map((task, i) => (
+        <li key={i} className={`todo todo-${task.status}`}>
+          {task.status === 'completed' ? <SquareCheck {...ICON} /> : task.status === 'in_progress' ? <CircleDashed {...ICON} className="spin" /> : <Square {...ICON} />}
+          <span>{task.status === 'in_progress' ? task.activeForm || task.content : task.content}</span>
         </li>
       ))}
     </ul>
@@ -171,7 +175,7 @@ function ToolBody({ item }: { item: Item }) {
           {input.questions.map((q: any, i: number) => (
             <div key={i}>
               <dt>{String(q.question)}</dt>
-              <dd>{item.answers?.[q.question] || (item.status === 'running' ? 'Esperando tu respuesta' : 'Sin respuesta')}</dd>
+              <dd>{item.answers?.[q.question] || (item.status === 'running' ? t('Waiting for you to answer') : t('No answer'))}</dd>
             </div>
           ))}
         </dl>
@@ -219,7 +223,7 @@ const ToolRow = memo(function ToolRow({ item }: { item: Item }) {
       </div>
     );
   }
-  const t = toolTitle(item);
+  const title = toolTitle(item);
   const edit = name === 'Edit' || name === 'MultiEdit' || name === 'Write';
   // The engine that ran the call and the requested Codex model, when present.
   const asked = name === 'mcp__puente__codex' && item.input?.model ? ` · ${findCodexModel(codexModels, item.input.model)?.name ?? item.input.model}` : '';
@@ -229,10 +233,10 @@ const ToolRow = memo(function ToolRow({ item }: { item: Item }) {
     <div className={`item tool ${open ? 'open' : ''}`}>
       <button className="tool-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className="tool-icon">{toolIcon(name)}</span>
-        <span className="tool-name">{t.name}</span>
-        <span className={`tool-target ${prose || (name === 'Bash' && item.input?.description) ? '' : 'mono'}`}>{t.target}</span>
+        <span className="tool-name">{title.name}</span>
+        <span className={`tool-target ${prose || (name === 'Bash' && item.input?.description) ? '' : 'mono'}`}>{title.target}</span>
         {other && <span className="tool-meta engine">{other}</span>}
-        {item.childCount ? <span className="tool-meta mono">{item.childCount} pasos</span> : null}
+        {item.childCount ? <span className="tool-meta mono">{item.childCount === 1 ? t('{n} step', { n: item.childCount }) : t('{n} steps', { n: item.childCount })}</span> : null}
         <StatusMark status={item.status} />
         <ChevronRight {...ICON} className="tool-chevron" />
       </button>
@@ -301,9 +305,9 @@ function ImagePreview({ href, name, contentType, onClose }: { href: string; name
   return (
     <Dialog title={name} onClose={onClose} width={960}>
       <div className="dialog-body file-preview">
-        {failed ? <p role="status">No se pudo mostrar la imagen.</p> : src ? <img src={src} alt={name} onError={() => setFailed(true)} /> : <p role="status">Cargando imagen…</p>}
+        {failed ? <p role="status">{t('Could not show the image.')}</p> : src ? <img src={src} alt={name} onError={() => setFailed(true)} /> : <p role="status">{t('Loading image…')}</p>}
         <footer className="dialog-foot">
-          <a ref={download} className="btn" href={href} download={name}>Descargar imagen</a>
+          <a ref={download} className="btn" href={href} download={name}>{t('Download image')}</a>
         </footer>
       </div>
     </Dialog>
@@ -315,7 +319,7 @@ function TranscriptLink({ href, ...props }: ComponentProps<'a'>) {
   const trigger = useRef<HTMLAnchorElement>(null);
   if (!href?.startsWith(`${fileDownload}?`)) return <a {...props} href={href} target="_blank" rel="noreferrer" />;
   const file = new URLSearchParams(href.slice(fileDownload.length + 1)).get('path') || '';
-  const name = file.split(/[\\/]/).at(-1) || 'Archivo';
+  const name = file.split(/[\\/]/).at(-1) || t('File');
   const extension = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
   const contentType = Object.hasOwn(imageTypes, extension) ? imageTypes[extension] : undefined;
   return (
@@ -382,8 +386,6 @@ export function toBlocks(items: Item[]): Block[] {
   return out;
 }
 
-const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-
 function summarize(tools: Item[]) {
   let read = 0;
   let bash = 0;
@@ -392,24 +394,25 @@ function summarize(tools: Item[]) {
   let sub = 0;
   let other = 0;
   const edited = new Set<string>();
-  for (const t of tools) {
-    const name = t.name || '';
+  for (const tool of tools) {
+    const name = tool.name || '';
     if (name === 'Read' || name === 'NotebookRead') read++;
-    else if (name === 'Edit' || name === 'MultiEdit' || name === 'Write' || name === 'NotebookEdit') edited.add(String(t.input?.file_path ?? t.id));
+    else if (name === 'Edit' || name === 'MultiEdit' || name === 'Write' || name === 'NotebookEdit') edited.add(String(tool.input?.file_path ?? tool.id));
     else if (name === 'Bash' || name === 'BashOutput' || name === 'KillShell') bash++;
     else if (name === 'Grep' || name === 'Glob' || name === 'ToolSearch') search++;
     else if (name === 'WebFetch' || name === 'WebSearch') web++;
     else if (name === 'Agent' || name === 'Task') sub++;
     else other++;
   }
+  // Each part is a whole text; the list is joined with commas and starts with a capital.
   const parts = [
-    read && `leyó ${n(read, 'archivo', 'archivos')}`,
-    edited.size && `editó ${n(edited.size, 'archivo', 'archivos')}`,
-    bash && `corrió ${n(bash, 'comando', 'comandos')}`,
-    search && `buscó ${n(search, 'vez', 'veces')}`,
-    web && `consultó la web ${n(web, 'vez', 'veces')}`,
-    sub && `lanzó ${n(sub, 'subagente', 'subagentes')}`,
-    other && `usó ${n(other, 'herramienta', 'herramientas')}`,
+    read && (read === 1 ? t('read {n} file', { n: read }) : t('read {n} files', { n: read })),
+    edited.size && (edited.size === 1 ? t('edited {n} file', { n: edited.size }) : t('edited {n} files', { n: edited.size })),
+    bash && (bash === 1 ? t('ran {n} command', { n: bash }) : t('ran {n} commands', { n: bash })),
+    search && (search === 1 ? t('searched once') : t('searched {n} times', { n: search })),
+    web && (web === 1 ? t('checked the web once') : t('checked the web {n} times', { n: web })),
+    sub && (sub === 1 ? t('launched {n} subagent', { n: sub }) : t('launched {n} subagents', { n: sub })),
+    other && (other === 1 ? t('used {n} tool', { n: other }) : t('used {n} tools', { n: other })),
   ].filter(Boolean) as string[];
   const text = parts.join(', ');
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -428,10 +431,10 @@ export const ToolGroup = memo(function ToolGroup({ items }: { items: Item[] }) {
           <Layers {...ICON} />
         </span>
         <span className="tool-name">{summarize(items)}</span>
-        <span className="tool-target">{now ? `ahora: ${now.name} ${now.target}` : ''}</span>
-        {failed > 0 && <span className="tool-meta neg">{n(failed, 'falló', 'fallaron')}</span>}
-        {denied > 0 && <span className="tool-meta">{n(denied, 'rechazado', 'rechazados')}</span>}
-        {running ? <Orb state="working" label="En curso" /> : <Check {...ICON} className="muted" aria-label="Hecho" />}
+        <span className="tool-target">{now ? t('now: {name} {target}', { name: now.name, target: now.target }) : ''}</span>
+        {failed > 0 && <span className="tool-meta neg">{failed === 1 ? tc('one', '{n} failed', { n: failed }) : tc('many', '{n} failed', { n: failed })}</span>}
+        {denied > 0 && <span className="tool-meta">{denied === 1 ? tc('one', '{n} denied', { n: denied }) : tc('many', '{n} denied', { n: denied })}</span>}
+        {running ? <Orb state="working" label={t('In progress')} /> : <Check {...ICON} className="muted" aria-label={tc('status', 'Done')} />}
         <ChevronRight {...ICON} className="tool-chevron" />
       </button>
       {open && (
@@ -454,7 +457,7 @@ export const TranscriptItem = memo(function TranscriptItem({ item }: { item: Ite
             <div className="sent-images">
               {item.images.map((name) => (
                 <a key={name} href={`/api/upload/${name}`} target="_blank" rel="noreferrer">
-                  <img src={`/api/upload/${name}`} alt="Imagen adjunta" loading="lazy" />
+                  <img src={`/api/upload/${name}`} alt={t('Attached image')} loading="lazy" />
                 </a>
               ))}
             </div>
@@ -462,7 +465,7 @@ export const TranscriptItem = memo(function TranscriptItem({ item }: { item: Ite
           {item.files?.length ? (
             <div className="sent-files">
               {item.files.map((f) => (
-                <a key={f.name} className="sent-file" href={`/api/upload/${f.name}`} title={`Descargar ${f.label}`}>
+                <a key={f.name} className="sent-file" href={`/api/upload/${f.name}`} title={t('Download {name}', { name: f.label })}>
                   <FileText size={16} strokeWidth={1.5} />
                   <span className="file-name">{f.label}</span>
                   <span className="file-size mono">{fmtBytes(f.size)}</span>
@@ -470,8 +473,8 @@ export const TranscriptItem = memo(function TranscriptItem({ item }: { item: Ite
               ))}
             </div>
           ) : null}
-          {item.via === 'mcp' && <span className="via">Escrito por otro agente, vía MCP</span>}
-          {item.via?.startsWith('agent:') && <span className="via">Escrito por el agente «{item.via.slice(6)}»</span>}
+          {item.via === 'mcp' && <span className="via">{t('Written by another agent, via MCP')}</span>}
+          {item.via?.startsWith('agent:') && <span className="via">{t('Written by the agent "{name}"', { name: item.via.slice(6) })}</span>}
           {item.text ? <div className="bubble">{item.text}</div> : null}
         </div>
       );
@@ -496,7 +499,7 @@ export const TranscriptItem = memo(function TranscriptItem({ item }: { item: Ite
         <div className="item turn-end mono">
           <span>{fmtDuration(item.durationMs || 0)}</span>
           {item.tokens ? (
-            <span title="Tokens de entrada y de salida del turno, y lo que costarían a precio de API">
+            <span title={t('Input and output tokens for the turn, and what they would cost at API prices')}>
               {item.costUsd ? `${fmtCost(item.costUsd)} · ` : ''}
               {fmtTokens(item.tokens.input)} + {fmtTokens(item.tokens.output)} tokens
             </span>
@@ -518,7 +521,7 @@ function Thinking({ text }: { text: string }) {
         <span className="tool-icon">
           <Brain {...ICON} />
         </span>
-        <span className="tool-name">Razonamiento</span>
+        <span className="tool-name">{t('Reasoning')}</span>
         <span className="tool-target" />
         <ChevronRight {...ICON} className="tool-chevron" />
       </button>

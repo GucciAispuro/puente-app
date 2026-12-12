@@ -19,7 +19,8 @@ import { CREW_LIMITS } from './crew.mjs';
 import { LEGACY_USD_PER_TOKEN, LEGACY_GEMINI_USD_PER_TOKEN } from './prices.mjs';
 import { onChannelChange, channelView, channelViews, briefFor, holderOf, claimsOf, relPath, postToChannel, release, forgetAgent, deleteChannel, noteCollision, noteBlocked } from './channel.mjs';
 import { remoteStatus, setRemote, tailnetHosts, frameAncestors, changes, recentFolders, openOnHost, saveImages, saveFiles, uploadPath } from './extras.mjs';
-import { findFolders } from './find.mjs';
+import { findFolders, reposByRemote } from './find.mjs';
+import { githubRepos, cloneRepo } from './github.mjs';
 import { logTurn, readHistory, deleteHistory, REPO_LOG } from './history.mjs';
 import { readUsage } from './usage.mjs';
 import { subscriptionStatus } from './subscriptions.mjs';
@@ -31,6 +32,8 @@ import { listFiles, listError, sendFile, receiveFile, makeFolder } from './files
 import { screenStatus, savePassword, bridge } from './screen.mjs';
 import { handleMcp, mcpConfig, mcpEnable, mcpRotate, mcpActivity } from './mcp.mjs';
 import { handleGlasses, glassesTools, GLASSES_FREE, GLASSES_PATH, GLASSES_MODELS, GLASSES_NOTE } from './glasses.mjs';
+import { startMicroFor } from './micro/start.mjs';
+import { t, setLang } from './i18n.mjs';
 import { hermesStatus, hermesGatewayText, hermesGateway, hermesLogs, hermesChat, hermesReset, hermesSay, grokStatus, grokConfig, grokOpen } from './external.mjs';
 
 const PORT = Number(process.env.PUENTE_PORT || process.env.PORT || 4517);
@@ -88,6 +91,8 @@ for (const a of db.agents) {
 
 const runtimes = new Map();
 const clients = new Set();
+/** The AI Micro, once it is set up further down (docs/micro.md). */
+let micro = { changed() {}, stop() {}, status: () => ({ enabled: false, slots: [] }) };
 let limits = null;
 let learnedModels = false;
 
@@ -123,8 +128,12 @@ const meta = () => ({
   limits,
   host: { name: machine, home: os.homedir(), platform: process.platform, sep: path.sep },
   engines: { codex: codexStatus(), antigravity: agyStatus() },
+  micro: micro.status(),
 });
-const broadcastMeta = () => broadcast({ t: 'meta', ...meta() });
+const broadcastMeta = () => {
+  broadcast({ t: 'meta', ...meta() });
+  microChanged();
+};
 // What the Antigravity account offers arrives a moment after it is first asked for.
 onAgyChange(() => broadcastMeta());
 onChannelChange((projectId) => broadcast({ t: 'channel', projectId, channel: channelView(projectId) }));
@@ -132,20 +141,20 @@ onChannelChange((projectId) => broadcast({ t: 'channel', projectId, channel: cha
 // ---- notifications to devices where Puente is closed ---------------------------
 
 const oneLine = (s, n) => {
-  const t = String(s ?? '').replace(/[`*_#>]/g, '').replace(/\s+/g, ' ').trim();
-  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+  const line = String(s ?? '').replace(/[`*_#>]/g, '').replace(/\s+/g, ' ').trim();
+  return line.length > n ? line.slice(0, n - 1) + '…' : line;
 };
 
 /** What a pending request is asking for, in a line. */
 function describeRequest(req) {
   if (!req) return '';
   const input = req.input || {};
-  if (req.toolName === 'AskUserQuestion') return input.questions?.[0]?.question || 'Tiene una pregunta';
-  if (req.toolName === 'ExitPlanMode') return 'Terminó el plan y espera tu aprobación';
-  if (req.toolName === 'mcp__puente__spawn_agent') return `Quiere lanzar otro agente: ${input.title || input.task || ''}`;
-  if (req.toolName === 'Bash') return `Quiere ejecutar: ${input.command || ''}`;
-  if (typeof input.file_path === 'string') return `Quiere editar ${path.basename(input.file_path)}`;
-  return `Quiere usar ${req.toolName.replace(/^mcp__/, '').replace(/__/g, ' · ')}`;
+  if (req.toolName === 'AskUserQuestion') return input.questions?.[0]?.question || t('Has a question');
+  if (req.toolName === 'ExitPlanMode') return t('Finished the plan and is waiting for your approval');
+  if (req.toolName === 'mcp__puente__spawn_agent') return t('Wants to start another agent: {what}', { what: input.title || input.task || '' });
+  if (req.toolName === 'Bash') return t('Wants to run: {command}', { command: input.command || '' });
+  if (typeof input.file_path === 'string') return t('Wants to edit {file}', { file: path.basename(input.file_path) });
+  return t('Wants to use {tool}', { tool: req.toolName.replace(/^mcp__/, '').replace(/__/g, ' · ') });
 }
 
 const pushedAt = new Map();
@@ -161,13 +170,13 @@ function alertDevices(rt, kind) {
   let title;
   let body;
   if (kind === 'waiting') {
-    title = `Te necesita: ${where}`;
+    title = t('Needs you: {where}', { where });
     body = describeRequest([...rt.pending.values()].at(-1)?.req);
   } else if (kind === 'blocked') {
-    title = `Se detuvo: ${where}`;
+    title = t('Stopped: {where}', { where });
     body = rt.agent.error;
   } else {
-    title = `Terminó: ${where}`;
+    title = t('Finished: {where}', { where });
     body = [...rt.loadItems()].reverse().find((i) => i.kind === 'assistant')?.text;
   }
   // A device that is showing Puente right now already sees it happen.
@@ -196,7 +205,7 @@ const hub = {
     // Until the agent has named its conversation, each message reminds it to.
     // Antigravity names its conversations on its own, and has no set_title tool to do it with.
     const naming = a.titleLocked || a.selfTitled || a.engine === 'antigravity' ? '' : '<puente-note>This note comes from Puente, not from the user. Name this conversation with the set_title tool as soon as you understand the task: 3 to 6 words, in the language the user writes in.</puente-note>';
-    return [a.via === 'glasses' ? GLASSES_NOTE : '', naming, handoffNote(rt), briefFor(a.projectId, a, hub.peers(rt), a.engine !== 'antigravity')].filter(Boolean).join('\n\n');
+    return [a.via === 'glasses' ? t(GLASSES_NOTE) : '', naming, handoffNote(rt), briefFor(a.projectId, a, hub.peers(rt), a.engine !== 'antigravity')].filter(Boolean).join('\n\n');
   },
   crew: {
     setTitle(rt, title) {
@@ -313,7 +322,10 @@ const hub = {
     if (k) noteCollision(rt.agent.projectId, rt.agent, rel, k);
   },
   bridge: (rt) => ({ url: `http://127.0.0.1:${PORT}/bridge/${rt.agent.id}`, token: BRIDGE_TOKEN }),
-  agentChanged: (rt) => broadcast({ t: 'agent', agent: rt.snapshot() }),
+  agentChanged: (rt) => {
+    broadcast({ t: 'agent', agent: rt.snapshot() });
+    microChanged();
+  },
   item: (rt, item) => toSubscribers(rt.agent.id, { t: 'item', agentId: rt.agent.id, item }),
   itemRemoved: (rt, itemId) => toSubscribers(rt.agent.id, { t: 'itemRemoved', agentId: rt.agent.id, itemId }),
   delta: (rt, itemId, text) => toSubscribers(rt.agent.id, { t: 'delta', agentId: rt.agent.id, itemId, text }),
@@ -502,7 +514,7 @@ function newAgent(project, extra = {}) {
   const agent = {
     id: uid(),
     projectId: project.id,
-    title: 'Nuevo agente',
+    title: t('New agent'),
     titled: false,
     ...startingKind(project.id, engine),
     sessionId: null,
@@ -536,7 +548,7 @@ async function addWorktree(project) {
   const branch = `puente/${id}`;
   await fsp.mkdir(path.dirname(dir), { recursive: true });
   const r = await git(project.path, ['worktree', 'add', '-b', branch, dir]);
-  if (!r.ok) return { error: `No se pudo crear el worktree: ${r.stderr.trim().split('\n').pop()}` };
+  if (!r.ok) return { error: t('Could not create the worktree: {error}', { error: r.stderr.trim().split('\n').pop() }) };
   return { cwd: dir, worktree: { path: dir, branch } };
 }
 
@@ -545,7 +557,7 @@ async function removeWorktree(agent) {
   const project = db.projects.find((p) => p.id === agent.projectId);
   if (!project) return '';
   const info = await gitInfo(agent.worktree.path);
-  if (info && info.dirty > 0) return `El worktree ${agent.worktree.path} tiene cambios sin guardar y se conservó`;
+  if (info && info.dirty > 0) return t('The worktree {path} has unsaved changes and was kept', { path: agent.worktree.path });
   await git(project.path, ['worktree', 'remove', agent.worktree.path]);
   return '';
 }
@@ -602,12 +614,16 @@ const handlers = {
   'term.kill'(ws, { id }) {
     killTerminal(id);
   },
+  lang(_ws, { lang }) {
+    setLang(lang);
+  },
+
   presence(ws, { visible, endpoint, can }) {
     ws.visible = !!visible;
     ws.pushEndpoint = typeof endpoint === 'string' ? endpoint : null;
     // Note once per change what each browser can do about notifications.
     const state = can ? JSON.stringify(can) : '';
-    if (state && state !== ws.can && !/Electron/.test(ws.agent || '')) pushLog(`conectado ${state} · ${ws.agent || ''}`);
+    if (state && state !== ws.can && !/Electron/.test(ws.agent || '')) pushLog(t('connected {state} · {agent}', { state, agent: ws.agent || '' }));
     ws.can = state;
   },
   seen(ws, { agentId }) {
@@ -627,7 +643,7 @@ const handlers = {
     for (const engine of others) {
       const missing = engine === 'codex' ? !codexStatus().available && 'Codex' : engine === 'antigravity' ? !agyStatus().available && 'Antigravity CLI' : '';
       if (missing) {
-        send(ws, { t: 'error', message: `${missing} no está instalado en esta máquina: el mensaje no salió con ese motor` });
+        send(ws, { t: 'error', message: t('{name} is not installed on this machine: the message did not go out with that engine', { name: missing }) });
         continue;
       }
       const extra = engine === 'claude' ? {} : { engine };
@@ -669,9 +685,9 @@ const handlers = {
     const from = agent.engine || 'claude';
     if (engine === from) return;
     const old = runtime(agentId);
-    if (old.running || old.pending?.size) return send(ws, { t: 'error', message: 'Interrumpe al agente antes de cambiarlo de motor' });
-    if (engine === 'codex' && !codexStatus().available) return send(ws, { t: 'error', message: 'Codex no está instalado en esta máquina. Instálalo e inicia sesión con: codex login' });
-    if (engine === 'antigravity' && !agyStatus().available) return send(ws, { t: 'error', message: 'Antigravity CLI no está instalado en esta máquina. Instálalo desde antigravity.google e inicia sesión corriendo: agy' });
+    if (old.running || old.pending?.size) return send(ws, { t: 'error', message: t('Interrupt the agent before changing its engine') });
+    if (engine === 'codex' && !codexStatus().available) return send(ws, { t: 'error', message: t('Codex is not installed on this machine. Install it and sign in with: codex login') });
+    if (engine === 'antigravity' && !agyStatus().available) return send(ws, { t: 'error', message: t('Antigravity CLI is not installed on this machine. Install it from antigravity.google and sign in by running: agy') });
     const used = !!agent.sessionId || old.loadItems().length > 0;
     old.stop();
     runtimes.delete(agentId);
@@ -698,7 +714,13 @@ const handlers = {
     if (back?.sdkTokens != null) agent.sdkTokens = back.sdkTokens;
     save();
     const rt = runtime(agentId);
-    if (used) rt.note(`Desde aquí continúa ${ENGINE_NAME[engine]}. ${back ? 'Retoma su propia sesión y Puente le pasa lo que pasó mientras tanto' : `Empieza sin memoria de lo anterior: Puente le pasa la conversación con ${ENGINE_NAME[from]} junto con tu siguiente mensaje`}.`);
+    if (used) {
+      rt.note(
+        back
+          ? t('{engine} carries on from here. It picks up its own session, and Puente passes it what happened in the meantime.', { engine: ENGINE_NAME[engine] })
+          : t('{engine} carries on from here. It starts with no memory of what came before: Puente passes it the conversation with {from} along with your next message.', { engine: ENGINE_NAME[engine], from: ENGINE_NAME[from] }),
+      );
+    }
     broadcast({ t: 'agent', agent: rt.snapshot() });
   },
   setEffort(ws, { agentId, effort }) {
@@ -727,8 +749,8 @@ const handlers = {
     broadcastMeta();
   },
   deleteWorkspace(ws, { id }) {
-    if (db.workspaces.length <= 1) return send(ws, { t: 'error', message: 'Tiene que quedar al menos un workspace' });
-    if (db.projects.some((p) => p.workspaceId === id)) return send(ws, { t: 'error', message: 'Mueve o quita sus proyectos antes de borrar el workspace' });
+    if (db.workspaces.length <= 1) return send(ws, { t: 'error', message: t('At least one workspace has to remain') });
+    if (db.projects.some((p) => p.workspaceId === id)) return send(ws, { t: 'error', message: t('Move or remove its projects before deleting the workspace') });
     db.workspaces = db.workspaces.filter((w) => w.id !== id);
     save();
     broadcastMeta();
@@ -737,7 +759,7 @@ const handlers = {
   async createProject(ws, { workspaceId, path: dir, name }) {
     dir = path.resolve(String(dir || ''));
     const stat = await fsp.stat(dir).catch(() => null);
-    if (!stat?.isDirectory()) return send(ws, { t: 'error', message: 'Esa carpeta no existe en esta máquina' });
+    if (!stat?.isDirectory()) return send(ws, { t: 'error', message: t('That folder does not exist on this machine') });
     const existing = db.projects.find((p) => p.path === dir);
     if (existing) {
       existing.workspaceId = workspaceId;
@@ -756,6 +778,11 @@ const handlers = {
     const p = db.projects.find((x) => x.id === id);
     if (p && db.workspaces.some((w) => w.id === workspaceId)) p.workspaceId = workspaceId;
     save();
+    broadcastMeta();
+  },
+  /** Put a project on one of the AI Micro's keys (0 to 5), or take it off with null. */
+  microAssign(ws, { projectId, slot }) {
+    micro.assign(String(projectId || ''), slot === null ? null : Number(slot));
     broadcastMeta();
   },
   pinProject(ws, { id, pinned }) {
@@ -795,12 +822,12 @@ const handlers = {
     if (!project) return;
     const extra = {};
     if (engine === 'codex') {
-      if (!codexStatus().available) return send(ws, { t: 'error', message: 'Codex no está instalado en esta máquina. Instálalo e inicia sesión con: codex login' });
+      if (!codexStatus().available) return send(ws, { t: 'error', message: t('Codex is not installed on this machine. Install it and sign in with: codex login') });
       extra.engine = 'codex';
       resumeSessionId = null;
     }
     if (engine === 'antigravity') {
-      if (!agyStatus().available) return send(ws, { t: 'error', message: 'Antigravity CLI no está instalado en esta máquina. Instálalo desde antigravity.google e inicia sesión corriendo: agy' });
+      if (!agyStatus().available) return send(ws, { t: 'error', message: t('Antigravity CLI is not installed on this machine. Install it from antigravity.google and sign in by running: agy') });
       extra.engine = 'antigravity';
       resumeSessionId = null;
     }
@@ -819,7 +846,7 @@ const handlers = {
         const first = items.find((i) => i.kind === 'user');
         if (first && !title) Object.assign(agent, { title: first.text.replace(/\s+/g, ' ').slice(0, 52), titled: true });
       } catch (err) {
-        send(ws, { t: 'error', message: `No se pudo leer la sesión: ${err.message}` });
+        send(ws, { t: 'error', message: t('Could not read the session: {error}', { error: err.message }) });
       }
     }
     save();
@@ -845,7 +872,7 @@ const handlers = {
     const rt = runtime(agentId);
     if (!rt) return;
     if (archived) {
-      if (rt.running) return send(ws, { t: 'error', message: 'Interrumpe al agente antes de archivarlo' });
+      if (rt.running) return send(ws, { t: 'error', message: t('Interrupt the agent before archiving it') });
       rt.stop();
       rt.agent.unseen = false;
       // An archived agent is not working on anything.
@@ -959,8 +986,8 @@ const glassesSurface = {
     let agent = db.agents.find((a) => a.id === saved.agentId && !a.archived);
     if (!agent) {
       const project = db.projects.find((p) => p.id === saved.projectId) || db.projects[0];
-      if (!project) throw new Error('Puente no tiene ningún proyecto donde poner al agente de los lentes.');
-      agent = newAgent(project, { title: 'Lentes', titled: true, titleLocked: true, model: saved.model || 'haiku', effort: null, permissionMode: 'default', via: 'glasses' });
+      if (!project) throw new Error(t('Puente has no project to put the glasses agent in.'));
+      agent = newAgent(project, { title: t('Glasses'), titled: true, titleLocked: true, model: saved.model || 'haiku', effort: null, permissionMode: 'default', via: 'glasses' });
       broadcastMeta();
     }
     return runtime(agent.id);
@@ -1078,14 +1105,14 @@ function readBody(req, limit = 1 << 20) {
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > limit) reject(new Error('Cuerpo demasiado grande'));
+      if (size > limit) reject(new Error(t('Request body too large')));
       else chunks.push(c);
     });
     req.on('end', () => {
       try {
         resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {});
       } catch {
-        reject(new Error('JSON inválido'));
+        reject(new Error(t('Invalid JSON')));
       }
     });
     req.on('error', reject);
@@ -1116,12 +1143,12 @@ async function api(req, res, url) {
   if (route === 'GET /api/hosts') return json(res, 200, await tailnetHosts(PORT, url.searchParams.has('fresh'))), true;
   if (route === 'GET /api/changes') {
     const dir = dirFor({ agentId: url.searchParams.get('agentId'), projectId: url.searchParams.get('projectId') });
-    if (!dir) return json(res, 404, { error: 'No existe ese proyecto' }), true;
+    if (!dir) return json(res, 404, { error: t('That project does not exist') }), true;
     return json(res, 200, await changes(dir)), true;
   }
   if (route === 'GET /api/history') {
     const project = db.projects.find((p) => p.id === url.searchParams.get('projectId'));
-    if (!project) return json(res, 404, { error: 'No existe ese proyecto' }), true;
+    if (!project) return json(res, 404, { error: t('That project does not exist') }), true;
     const byId = new Map(db.agents.filter((a) => a.sessionId).map((a) => [a.sessionId, a]));
     const sessions = (await sessionsFor(project.path).catch(() => [])).map((s) => {
       const a = byId.get(s.sessionId);
@@ -1154,7 +1181,7 @@ async function api(req, res, url) {
     }
   }
   if (route === 'GET /api/files/download') {
-    if (!(await sendFile(res, url.searchParams.get('path')))) json(res, 404, { error: 'Ese archivo ya no existe' });
+    if (!(await sendFile(res, url.searchParams.get('path')))) json(res, 404, { error: t('That file no longer exists') });
     return true;
   }
   if (route === 'POST /api/files/upload') {
@@ -1216,17 +1243,17 @@ async function api(req, res, url) {
   if (route === 'POST /api/push/subscribe') {
     const body = await readBody(req);
     const error = subscribe(body.subscription, req.headers['user-agent'] || '');
-    if (error) pushLog(`suscripción rechazada · ${req.headers['user-agent'] || ''}`);
+    if (error) pushLog(t('subscription rejected · {agent}', { agent: req.headers['user-agent'] || '' }));
     if (error) return json(res, 400, { error }), true;
     if (!body.welcome) return json(res, 200, { ok: true }), true;
     // A first notification right away shows the device that it works.
-    const sent = await notify({ title: 'Avisos activados', body: 'Aquí te llegará cuando un agente te necesite o termine.', tag: 'puente', url: '/' }, new Set(), body.subscription.endpoint);
+    const sent = await notify({ title: t('Notifications turned on'), body: t('You will be told here when an agent needs you or finishes.'), tag: 'puente', url: '/' }, new Set(), body.subscription.endpoint);
     return json(res, 200, { ok: true, sent }), true;
   }
   if (route === 'POST /api/push/report') {
     // A device that could not turn notifications on says where it got stuck.
     const body = await readBody(req);
-    pushLog(`el dispositivo no pudo: ${body.step} · ${body.error} · ${req.headers['user-agent'] || ''}`);
+    pushLog(t('the device could not: {step} · {error} · {agent}', { step: body.step, error: body.error, agent: req.headers['user-agent'] || '' }));
     return json(res, 200, { ok: true }), true;
   }
   if (route === 'POST /api/push/unsubscribe') {
@@ -1238,26 +1265,52 @@ async function api(req, res, url) {
     // A project that does not exist yet: make its folder, start its repo and open a first agent in it.
     const body = await readBody(req);
     const name = String(body.name || '').trim();
-    if (!name || name.length > 80 || name.startsWith('.') || /[\\/:\0]/.test(name)) return json(res, 400, { error: 'Ese nombre no sirve para una carpeta' }), true;
+    if (!name || name.length > 80 || name.startsWith('.') || /[\\/:\0]/.test(name)) return json(res, 400, { error: t('That name will not work for a folder') }), true;
     const parent = path.resolve(String(body.parent || ''));
     const parentStat = await fsp.stat(parent).catch(() => null);
-    if (!body.parent || !parentStat?.isDirectory()) return json(res, 400, { error: 'La carpeta donde se crearía no existe' }), true;
-    if (!db.workspaces.some((w) => w.id === body.workspaceId)) return json(res, 400, { error: 'Ese workspace ya no existe' }), true;
+    if (!body.parent || !parentStat?.isDirectory()) return json(res, 400, { error: t('The folder where it would be created does not exist') }), true;
+    if (!db.workspaces.some((w) => w.id === body.workspaceId)) return json(res, 400, { error: t('That workspace no longer exists') }), true;
     const dir = path.join(parent, name);
     try {
       await fsp.mkdir(dir);
     } catch (err) {
-      const why = err.code === 'EEXIST' ? 'Ya existe una carpeta con ese nombre ahí' : err.code === 'EACCES' || err.code === 'EPERM' ? 'Sin permiso para crear carpetas ahí' : 'No se pudo crear la carpeta';
+      const why = err.code === 'EEXIST' ? t('A folder with that name already exists there') : err.code === 'EACCES' || err.code === 'EPERM' ? t('No permission to create folders there') : t('Could not create the folder');
       return json(res, 400, { error: why }), true;
     }
     let warning = '';
-    if (body.git && !(await git(dir, ['init', '-q'])).ok) warning = 'La carpeta se creó, pero git no pudo iniciar el repositorio';
+    if (body.git && !(await git(dir, ['init', '-q'])).ok) warning = t('The folder was created, but git could not start the repository');
     const project = { id: uid(), workspaceId: body.workspaceId, name, path: dir, git: null };
     db.projects.push(project);
     const agent = newAgent(project);
     broadcastMeta();
     refreshGit(project);
     return json(res, 200, { projectId: project.id, agentId: agent.id, path: dir, warning }), true;
+  }
+  if (route === 'GET /api/github/repos') {
+    // The account's repositories, each with where it already is on this machine, if it is.
+    const paths = new Set(db.projects.map((p) => p.path));
+    const [list, local] = await Promise.all([githubRepos(url.searchParams.has('fresh')), reposByRemote(paths).catch(() => new Map())]);
+    const repos = list.repos.map((r) => {
+      const at = local.get(r.slug.toLowerCase()) || '';
+      return { ...r, local: at, added: paths.has(at) };
+    });
+    return json(res, 200, { repos, error: list.error || '', home: os.homedir() }), true;
+  }
+  if (route === 'POST /api/github/clone') {
+    // A repository that is not on this machine: clone it and open a first agent in it.
+    const body = await readBody(req);
+    if (!db.workspaces.some((w) => w.id === body.workspaceId)) return json(res, 400, { error: t('That workspace no longer exists') }), true;
+    const made = await cloneRepo(body.repo, body.parent);
+    if (made.error) return json(res, 400, { error: made.error }), true;
+    let project = db.projects.find((p) => p.path === made.path);
+    if (!project) {
+      project = { id: uid(), workspaceId: body.workspaceId, name: path.basename(made.path), path: made.path, git: null };
+      db.projects.push(project);
+    }
+    const agent = newAgent(project);
+    broadcastMeta();
+    refreshGit(project);
+    return json(res, 200, { projectId: project.id, agentId: agent.id, path: made.path }), true;
   }
   if (route === 'GET /api/recents') {
     return json(res, 200, { folders: await recentFolders(new Set(db.projects.map((p) => p.path))) }), true;
@@ -1268,14 +1321,14 @@ async function api(req, res, url) {
   if (route === 'POST /api/open') {
     const body = await readBody(req);
     const dir = dirFor(body);
-    if (!dir) return json(res, 404, { error: 'No existe ese proyecto' }), true;
+    if (!dir) return json(res, 404, { error: t('That project does not exist') }), true;
     const error = await openOnHost(dir, body.target);
     return json(res, error ? 400 : 200, error ? { error } : { ok: true }), true;
   }
   if (req.method === 'GET' && url.pathname.startsWith('/api/upload/')) {
     const file = uploadPath(url.pathname.slice('/api/upload/'.length));
     const stat = file && (await fsp.stat(file).catch(() => null));
-    if (!stat) return json(res, 404, { error: 'No existe' }), true;
+    if (!stat) return json(res, 404, { error: t('Not found') }), true;
     const image = MIME[path.extname(file)]?.startsWith('image/') && !path.basename(file).includes('-');
     // Only the images Puente made itself are shown. Anything a person attached is handed over as a download: a page or a drawing with script, opened here, would act as Puente.
     const head = image
@@ -1300,7 +1353,7 @@ const server = http.createServer(async (req, res) => {
     const agent = db.agents.find((a) => a.id === url.pathname.slice('/bridge/'.length) && a.engine === 'codex');
     return handleBridge(req, res, agent ? runtime(agent.id) : null).catch((err) => {
       console.error('[bridge]', err);
-      if (!res.headersSent) json(res, 500, { error: 'Algo falló en el servidor' });
+      if (!res.headersSent) json(res, 500, { error: t('Something went wrong on the server') });
     });
   }
   if (url.pathname === '/mcp') {
@@ -1308,7 +1361,7 @@ const server = http.createServer(async (req, res) => {
     if (req.headers.origin && !sameOrigin(req)) return json(res, 403, { error: 'origin' });
     return handleMcp(req, res, mcpSurface).catch((err) => {
       console.error('[mcp]', err);
-      if (!res.headersSent) json(res, 500, { error: 'Algo falló en el servidor' });
+      if (!res.headersSent) json(res, 500, { error: t('Something went wrong on the server') });
     });
   }
   if (url.pathname === GLASSES_PATH || url.pathname === GLASSES_MODELS) {
@@ -1316,7 +1369,7 @@ const server = http.createServer(async (req, res) => {
     if (req.headers.origin) return json(res, 403, { error: 'origin' });
     return handleGlasses(req, res, glassesSurface).catch((err) => {
       console.error('[glasses]', err);
-      if (!res.headersSent) json(res, 500, { error: 'Algo falló en el servidor' });
+      if (!res.headersSent) json(res, 500, { error: t('Something went wrong on the server') });
     });
   }
   if (TOKEN && url.searchParams.get('token')) {
@@ -1328,7 +1381,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (!tokenOk(req)) {
     res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
-    return res.end('Falta el token de acceso. Abre /?token=TU_TOKEN una vez en este dispositivo.');
+    return res.end(t('The access token is missing. Open /?token=YOUR_TOKEN once on this device.'));
   }
   if (url.pathname === '/api/health') return json(res, 200, { ok: true, app: 'puente' });
   if (url.pathname.startsWith('/api/') && req.method !== 'GET' && !sameOrigin(req)) return json(res, 403, { error: 'origin' });
@@ -1337,13 +1390,13 @@ const server = http.createServer(async (req, res) => {
     if (handled) return;
   } catch (err) {
     console.error('[api]', url.pathname, err);
-    return json(res, 500, { error: err?.message || 'Algo falló en el servidor' });
+    return json(res, 500, { error: err?.message || t('Something went wrong on the server') });
   }
   if (url.pathname === '/api/fs') {
     try {
       return json(res, 200, await listDirs(url.searchParams.get('path') || ''));
     } catch (err) {
-      return json(res, 400, { error: err.code === 'EACCES' ? 'Sin permiso para leer esa carpeta' : 'No se pudo abrir esa carpeta' });
+      return json(res, 400, { error: err.code === 'EACCES' ? t('No permission to read that folder') : t('Could not open that folder') });
     }
   }
   if (req.method !== 'GET') return json(res, 405, { error: 'method' });
@@ -1357,7 +1410,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (!stat) {
     res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
-    return res.end('La interfaz no está compilada. Ejecuta: npm run build');
+    return res.end(t('The interface is not built. Run: npm run build'));
   }
   const ext = path.extname(file);
   res.writeHead(200, {
@@ -1396,7 +1449,9 @@ server.on('upgrade', (req, socket, head) => {
 
 wss.on('connection', (ws, req) => {
   ws.agent = req.headers['user-agent'] || '';
-  if (/iPhone|iPad|Android|Mobile/.test(ws.agent)) pushLog(`se conectó un teléfono o tableta · ${ws.agent}`);
+  // Opened on this same machine by its own address, not through the tailnet (Tailscale Serve also arrives from loopback, but with the tailnet's name).
+  ws.local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) && /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.host || '');
+  if (/iPhone|iPad|Android|Mobile/.test(ws.agent)) pushLog(t('a phone or tablet connected · {agent}', { agent: ws.agent }));
   clients.add(ws);
   ws.sub = null;
   ws.alive = true;
@@ -1415,7 +1470,7 @@ wss.on('connection', (ws, req) => {
       await fn(ws, msg);
     } catch (err) {
       console.error(`[ws] ${msg.t} failed`, err);
-      send(ws, { t: 'error', message: err?.message || 'Algo falló en el servidor' });
+      send(ws, { t: 'error', message: err?.message || t('Something went wrong on the server') });
     }
   });
   ws.on('close', () => {
@@ -1440,8 +1495,66 @@ setInterval(() => {
 setInterval(() => clients.size && refreshAllGit(), 60_000);
 
 
+// ---- the AI Micro ------------------------------------------------------------
+// A macro pad on this machine: a light per project and keys for the agents.
+// Off until ~/.puente/micro.json says { "enabled": true }. See docs/micro.md.
+
+/** The desktop window, when it is the one showing Puente. Only it follows the pad. */
+const desktopClients = () => [...clients].filter((ws) => ws.readyState === 1 && ws.local && /Electron/.test(ws.agent || ''));
+const toDesktop = (msg) => {
+  for (const ws of desktopClients()) send(ws, { t: 'micro', ...msg });
+};
+let microFront = () => {};
+/** The desktop shell tells Puente how to bring its window forward. */
+export const onMicroFront = (fn) => {
+  microFront = typeof fn === 'function' ? fn : () => {};
+};
+
+const microSurface = {
+  agents: () => publicAgents(),
+  projects: () => db.projects,
+  models: () => db.models,
+  viewing() {
+    const ws = desktopClients().find((c) => c.visible) || null;
+    return ws ? { agentId: ws.sub, visible: true } : null;
+  },
+  select: (agentId) => toDesktop({ do: 'select', agentId }),
+  board: (projectId) => toDesktop({ do: 'board', projectId }),
+  overview: () => toDesktop({ do: 'overview' }),
+  changes: (agentId) => toDesktop({ do: 'changes', agentId }),
+  compose: () => toDesktop({ do: 'compose' }),
+  notify: (text) => toDesktop({ do: 'toast', text }),
+  send: () => toDesktop({ do: 'send' }),
+  front: () => microFront(),
+  permission: (agentId, requestId, decision) => runtime(agentId)?.resolvePermission(requestId, decision === 'deny' ? 'deny' : 'allow'),
+  interrupt: (agentId) => runtime(agentId)?.interrupt(),
+  compact: (agentId) => runtime(agentId)?.send('/compact'),
+  setEffort: (agentId, effort) => runtime(agentId)?.setEffort(effort),
+  async createAgent(projectId, { worktree }) {
+    let id = null;
+    let error = null;
+    const capture = { readyState: 1, send: (text) => {
+      const m = JSON.parse(text);
+      if (m.t === 'created' && m.kind === 'agent') id = m.id;
+      if (m.t === 'error') error = m.message;
+    } };
+    await handlers.createAgent(capture, { projectId, worktree: !!worktree });
+    if (error) {
+      hub.error(error);
+      throw new Error(error);
+    }
+    return id;
+  },
+};
+
+micro = startMicroFor({ surface: microSurface, home: HOME });
+function microChanged() {
+  micro.changed();
+}
+
 /** Stop every agent process and write state to disk. */
 export function shutdown() {
+  micro.stop();
   for (const rt of runtimes.values()) rt.stop();
   killAllTerminals();
   flush();
@@ -1461,13 +1574,13 @@ if (!EMBEDDED) {
 export const ready = new Promise((resolve, reject) => {
   server.once('error', (err) => {
     if (EMBEDDED) return reject(err);
-    console.error(err.code === 'EADDRINUSE' ? `El puerto ${PORT} ya está en uso. ¿Puente ya está abierto?` : err);
+    console.error(err.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. Is Puente already open?` : err);
     process.exit(1);
   });
   server.listen(PORT, HOST, () => {
     refreshAllGit();
-    console.log(`Puente en http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
-    if (HOST !== '127.0.0.1' && !TOKEN) console.log('Aviso: escuchando fuera de localhost sin PUENTE_TOKEN.');
+    console.log(`Puente at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+    if (HOST !== '127.0.0.1' && !TOKEN) console.log('Warning: listening outside localhost without PUENTE_TOKEN.');
     resolve(PORT);
   });
 });

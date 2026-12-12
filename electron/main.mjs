@@ -3,8 +3,9 @@
 // address keeps answering, after the window is closed.
 import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, shell } from 'electron';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { t } from '../server/i18n.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PUENTE_PORT || 4517);
@@ -38,6 +39,8 @@ async function startServer() {
   try {
     server = await import('../server/index.mjs');
     await server.ready;
+    // The AI Micro's "bring Puente forward" key.
+    server.onMicroFront?.(() => showWindow());
     return true;
   } catch (err) {
     server = null;
@@ -48,7 +51,7 @@ async function startServer() {
         .then((d) => d.app === 'puente')
         .catch(() => false);
       if (ours) return true;
-      dialog.showErrorBox('Puente', `El puerto ${PORT} está ocupado por otra aplicación. Ciérrala o define PUENTE_PORT con otro puerto.`);
+      dialog.showErrorBox('Puente', t('Port {port} is in use by another app. Close it or set PUENTE_PORT to a different port.', { port: PORT }));
     } else {
       dialog.showErrorBox('Puente', String(err?.stack || err));
     }
@@ -110,16 +113,16 @@ function trayIcon() {
 function refreshTray() {
   if (!tray) return;
   const parts = [];
-  if (status.working) parts.push(`${status.working} ${status.working === 1 ? 'agente trabajando' : 'agentes trabajando'}`);
-  if (status.attention) parts.push(`${status.attention} ${status.attention === 1 ? 'pide' : 'piden'} tu atención`);
+  if (status.working) parts.push(status.working === 1 ? t('{n} agent working', { n: status.working }) : t('{n} agents working', { n: status.working }));
+  if (status.attention) parts.push(status.attention === 1 ? t('{n} needs your attention', { n: status.attention }) : t('{n} need your attention', { n: status.attention }));
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: parts.join(' · ') || 'Sin agentes activos', enabled: false },
+      { label: parts.join(' · ') || t('No active agents'), enabled: false },
       { type: 'separator' },
-      { label: 'Abrir Puente', click: showWindow },
-      ...(supportsLoginItem ? [{ label: 'Abrir al iniciar sesión', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) }] : []),
+      { label: t('Open Puente'), click: showWindow },
+      ...(supportsLoginItem ? [{ label: t('Open at login'), type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) }] : []),
       { type: 'separator' },
-      { label: 'Salir de Puente', click: () => app.quit() },
+      { label: t('Quit Puente'), click: () => app.quit() },
     ]),
   );
   tray.setToolTip(parts.join(' · ') || 'Puente');
@@ -134,6 +137,11 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', showWindow);
 
+  // The sound picked in Puente for a finished agent: only the ones that come with macOS, by name.
+  const MAC_SOUNDS = new Set(['Basso', 'Blow', 'Bottle', 'Frog', 'Funk', 'Glass', 'Hero', 'Morse', 'Ping', 'Pop', 'Purr', 'Sosumi', 'Submarine', 'Tink']);
+  ipcMain.on('sound', (_e, name) => {
+    if (process.platform === 'darwin' && MAC_SOUNDS.has(name)) execFile('afplay', [`/System/Library/Sounds/${name}.aiff`], () => {});
+  });
   ipcMain.on('status', (_e, next) => {
     status = { attention: Number(next?.attention) || 0, working: Number(next?.working) || 0 };
     refreshTray();
@@ -148,7 +156,7 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('subscription:login', async (event, provider) => {
     const frame = event.senderFrame;
     if (event.sender !== win?.webContents || !frame?.url || frame.parent || new URL(frame.url).origin !== ORIGIN) {
-      return { error: 'Abre Puente en esta máquina para iniciar sesión.' };
+      return { error: t('Open Puente on this machine to sign in.') };
     }
     try {
       const { startSubscriptionLogin } = await import('../server/subscriptions.mjs');
@@ -176,9 +184,9 @@ if (!app.requestSingleInstanceLock()) {
     if (status.working > 0) {
       const choice = dialog.showMessageBoxSync({
         type: 'question',
-        message: 'Hay agentes trabajando',
-        detail: 'Si sales, se detienen. Sus conversaciones se conservan y puedes continuarlas después.',
-        buttons: ['Salir', 'Cancelar'],
+        message: t('Agents are working'),
+        detail: t('If you quit, they stop. Their conversations are kept and you can continue them later.'),
+        buttons: [t('Quit'), t('Cancel')],
         defaultId: 1,
         cancelId: 1,
       });

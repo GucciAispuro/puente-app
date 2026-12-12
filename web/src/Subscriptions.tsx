@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Asterisk, Check, Copy, FolderPlus, RefreshCw, Sparkles, Terminal } from 'lucide-react';
 import { api, isLocal, toast } from './store';
 import { Dialog } from './ui';
+import { t, tc } from './i18n';
 import './subscriptions.css';
 
 type Provider = 'codex' | 'antigravity';
@@ -11,25 +12,25 @@ type Status = Record<Provider, CliStatus> & { claudeInstalled: boolean; claudeAp
 type Desktop = { loginSubscription?: (provider: Provider) => Promise<{ error?: string }> };
 
 const providers = [
-  { id: 'codex', name: 'Codex', account: 'Cuenta de ChatGPT', icon: Terminal, command: 'codex login', install: 'https://learn.chatgpt.com/docs/codex/cli' },
-  { id: 'antigravity', name: 'Antigravity', account: 'Cuenta de Google', icon: Sparkles, command: 'agy login', install: 'https://antigravity.google/docs/getting-started/?tab=cli' },
+  { id: 'codex', name: 'Codex', account: t('ChatGPT account'), icon: Terminal, command: 'codex login', install: 'https://learn.chatgpt.com/docs/codex/cli' },
+  { id: 'antigravity', name: 'Antigravity', account: t('Google account'), icon: Sparkles, command: 'agy login', install: 'https://antigravity.google/docs/getting-started/?tab=cli' },
 ] as const;
 
 function statusLabel(status: CliStatus | undefined) {
-  if (!status) return 'Estado sin comprobar';
-  if (!status.available) return 'Falta instalar';
-  if (status.auth === 'signedIn') return 'Sesión detectada';
-  if (status.auth === 'other') return 'Otra forma de autenticación';
-  if (status.auth === 'signedOut') return 'Falta iniciar sesión';
-  return 'Sesión sin confirmar';
+  if (!status) return t('Status not checked');
+  if (!status.available) return t('Not installed');
+  if (status.auth === 'signedIn') return t('Sign-in detected');
+  if (status.auth === 'other') return t('Another form of authentication');
+  if (status.auth === 'signedOut') return t('Not signed in');
+  return t('Sign-in not confirmed');
 }
 
 async function copyCommand(command: string) {
   try {
     await navigator.clipboard.writeText(command);
-    toast('Comando copiado');
+    toast(t('Command copied'));
   } catch {
-    toast('Selecciona el comando y cópialo manualmente');
+    toast(t('Select the command and copy it manually'));
   }
 }
 
@@ -53,7 +54,7 @@ export function Subscriptions({ onClose, onAddProject }: { onClose: () => void; 
         setError('');
       }
     } catch {
-      if (request.current === current) setError('No se pudo comprobar el estado de las cuentas. Vuelve a intentarlo.');
+      if (request.current === current) setError(t('Could not check the status of the accounts. Try again.'));
     } finally {
       if (request.current === current) setChecking(false);
     }
@@ -82,7 +83,7 @@ export function Subscriptions({ onClose, onAddProject }: { onClose: () => void; 
       const result = await desktop.loginSubscription(provider);
       problem = result.error || '';
     } catch {
-      problem = 'No se pudo iniciar sesión desde la app. Usa el comando en una terminal.';
+      problem = t('Could not sign in from the app. Use the command in a terminal.');
     } finally {
       await refresh();
       if (problem) setError(problem);
@@ -91,10 +92,10 @@ export function Subscriptions({ onClose, onAddProject }: { onClose: () => void; 
   };
 
   return (
-    <Dialog title="Cuentas de agentes" onClose={onClose} width={570}>
+    <Dialog title={t('Agent accounts')} onClose={onClose} width={570}>
       <div className="dialog-body subscriptions">
         <p className="dialog-text">
-          {isLocal() ? 'Usa las cuentas de esta máquina. El proveedor se encarga del inicio de sesión.' : 'Las cuentas deben estar configuradas en la máquina donde corre Puente.'}
+          {isLocal() ? t("It uses this machine's accounts. The provider takes care of signing in.") : t('The accounts must be set up on the machine where Puente runs.')}
         </p>
         <ul className="subscriptions-list" aria-busy={checking}>
           {providers.map(({ id, name, account, icon: Icon, command, install }) => {
@@ -108,22 +109,22 @@ export function Subscriptions({ onClose, onAddProject }: { onClose: () => void; 
                   <p>{account}</p>
                   <p role="status" className={signedIn ? 'subscription-ok' : undefined}>
                     {signedIn && <Check size={13} aria-hidden="true" />}
-                    {pending === id ? 'Completa el acceso en tu navegador' : statusLabel(info)}
+                    {pending === id ? t('Finish signing in in your browser') : statusLabel(info)}
                   </p>
                 </div>
                 {info && !info.available ? (
-                  <a className="btn" href={install} target="_blank" rel="noreferrer" aria-label={`Instalar ${name}`}>
-                    Instalar <ArrowUpRight size={14} aria-hidden="true" />
+                  <a className="btn" href={install} target="_blank" rel="noreferrer" aria-label={t('Install {name}', { name })}>
+                    {t('Install')} <ArrowUpRight size={14} aria-hidden="true" />
                   </a>
                 ) : !signedIn && desktop?.loginSubscription && info?.canLaunch ? (
-                  <button className="btn" disabled={!!pending} onClick={() => void login(id)} aria-label={`Iniciar sesión en ${name}`}>
-                    {pending === id ? 'Conectando…' : 'Iniciar sesión'}
+                  <button className="btn" disabled={!!pending} onClick={() => void login(id)} aria-label={t('Sign in to {name}', { name })}>
+                    {pending === id ? t('Connecting…') : t('Sign in')}
                   </button>
                 ) : null}
                 {(info?.available || !info) && !signedIn && (
                   <div className="subscription-command">
                     <code>{command}</code>
-                    <button className="icon-btn" onClick={() => void copyCommand(command)} title="Copiar comando para la terminal" aria-label={`Copiar comando de ${name}`}>
+                    <button className="icon-btn" onClick={() => void copyCommand(command)} title={t('Copy command for the terminal')} aria-label={t('Copy the {name} command', { name })}>
                       <Copy size={14} aria-hidden="true" />
                     </button>
                   </div>
@@ -135,21 +136,21 @@ export function Subscriptions({ onClose, onAddProject }: { onClose: () => void; 
             <Asterisk size={19} strokeWidth={1.5} className="subscription-icon" aria-hidden="true" />
             <div className="subscription-details">
               <h3>Claude Agent</h3>
-              <p>Anthropic API · facturación por uso</p>
-              {status && !status.claudeInstalled && <p role="status">Claude Code no está instalado en esta máquina</p>}
-              {status?.claudeApiConfigured && <p className="subscription-ok"><Check size={13} aria-hidden="true" /> Clave detectada en el entorno</p>}
+              <p>{t('Anthropic API · usage-based billing')}</p>
+              {status && !status.claudeInstalled && <p role="status">{t('Claude Code is not installed on this machine')}</p>}
+              {status?.claudeApiConfigured && <p className="subscription-ok"><Check size={13} aria-hidden="true" /> {t('Key detected in the environment')}</p>}
             </div>
-            <a className="btn" href="https://code.claude.com/docs/en/agent-sdk/overview#get-started" target="_blank" rel="noreferrer" aria-label="Configurar la API de Claude">
-              Configurar <ArrowUpRight size={14} aria-hidden="true" />
+            <a className="btn" href="https://code.claude.com/docs/en/agent-sdk/overview#get-started" target="_blank" rel="noreferrer" aria-label={t('Set up the Claude API')}>
+              {t('Set up')} <ArrowUpRight size={14} aria-hidden="true" />
             </a>
           </li>
         </ul>
         {error && <p className="dialog-text neg" role="alert">{error}</p>}
         <footer className="dialog-foot subscriptions-foot">
           <button ref={firstControl} className="btn" aria-disabled={checking} onClick={() => !checking && void refresh()}>
-            <RefreshCw size={14} aria-hidden="true" /> {checking ? 'Comprobando…' : 'Volver a comprobar'}
+            <RefreshCw size={14} aria-hidden="true" /> {checking ? tc('accounts', 'Checking…') : tc('accounts', 'Check again')}
           </button>
-          {onAddProject && <button className="btn btn-primary" onClick={onAddProject}><FolderPlus size={15} aria-hidden="true" /> Agregar proyecto</button>}
+          {onAddProject && <button className="btn btn-primary" onClick={onAddProject}><FolderPlus size={15} aria-hidden="true" /> {t('Add project')}</button>}
         </footer>
       </div>
     </Dialog>

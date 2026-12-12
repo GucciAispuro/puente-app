@@ -3,9 +3,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Archive, ArrowUp, Copy, FileDiff, FileText, GitBranch, History, Menu as MenuIcon, MessagesSquare, MoreHorizontal, Paperclip, Pencil, Power, Shrink, Square, Trash2, X, Plus } from 'lucide-react';
 import { BotAvatar } from './BotAvatar';
+import { useMicroItems } from './micro';
 import { EditDiff, Prose, ToolGroup, TranscriptItem, toBlocks } from './Transcript';
 import { ContextReadout, Elapsed, Menu, Picker, askConfirm, askText, type MenuItem, Orb, orbFor } from './ui';
 import { Attention, Metal, WritingGlow } from './fx';
+import { t } from './i18n';
 import { EFFORT_LABEL, FALLBACK_MODELS, MODES, STATUS_LABEL, fmtBytes, fmtUse, ownUsd, tildePath, CODEX_MODES, CODEX_EFFORTS, AGY_MODES, findCodexModel } from './format';
 import { cmd, openModal, set, toast, useStore, type Agent, type Item, type PermissionRequest, type Project, openBoard, selectAgent } from './store';
 
@@ -20,10 +22,10 @@ export function AgentView({ agent, project }: { agent: Agent; project: Project }
   useEffect(() => {
     if (agent.status !== 'done') return;
     const clear = () => !document.hidden && cmd('seen', { agentId: agent.id });
-    const t = setTimeout(clear, 6000);
+    const timer = setTimeout(clear, 6000);
     document.addEventListener('visibilitychange', clear);
     return () => {
-      clearTimeout(t);
+      clearTimeout(timer);
       document.removeEventListener('visibilitychange', clear);
     };
   }, [agent.status, agent.id]);
@@ -53,22 +55,25 @@ export function removalItems(agent: Agent): MenuItem[] {
   const keeper = agent.engine === 'codex' ? 'Codex' : agent.engine === 'antigravity' ? 'Antigravity' : 'Claude Agent';
   return [
     {
-      label: 'Archivar',
-      hint: 'Sale de la lista y queda en el historial del proyecto',
+      label: t('Archive'),
+      hint: t("Leaves the list and stays in the project's history"),
       icon: <Archive {...ICON} />,
       disabled: agent.running,
       onSelect: () => cmd('archiveAgent', { agentId: agent.id, archived: true }),
     },
     {
-      label: 'Eliminar agente',
-      hint: agent.running ? 'Está trabajando: se detiene y se borra' : undefined,
+      label: t('Delete agent'),
+      hint: agent.running ? t("It's working: it stops and is deleted") : undefined,
       icon: <Trash2 {...ICON} />,
       danger: true,
       onSelect: async () => {
         const ok = await askConfirm({
-          title: 'Eliminar agente',
-          body: `Se borra «${agent.title}» de Puente${agent.running ? ' y se detiene lo que está haciendo' : ''}. ${agent.sessionId ? `La sesión sigue guardada en ${keeper} y puedes reanudarla después.` : 'Todavía no tiene conversación.'}`,
-          confirm: 'Eliminar',
+          title: t('Delete agent'),
+          body: [
+            agent.running ? t('This deletes "{title}" from Puente and stops what it is doing.', { title: agent.title }) : t('This deletes "{title}" from Puente.', { title: agent.title }),
+            agent.sessionId ? t('The session stays saved in {keeper} and you can resume it later.', { keeper }) : t('It has no conversation yet.'),
+          ].join(' '),
+          confirm: t('Delete'),
           danger: true,
         });
         if (ok) cmd('deleteAgent', { agentId: agent.id });
@@ -83,50 +88,53 @@ function Header({ agent, project, home }: { agent: Agent; project: Project; home
   const holding = channel?.claims.find((k) => k.agentId === agent.id);
   const parent = useStore((s) => (agent.parentId ? s.agents.find((a) => a.id === agent.parentId) : undefined));
   const agyReady = useStore((s) => s.engines?.antigravity);
+  const microItems = useMicroItems(project.id);
   // Each engine has its own way of picking a conversation up in a terminal.
   const resume = agent.engine === 'codex' ? 'codex resume' : agent.engine === 'antigravity' ? 'agy --conversation' : 'claude --resume';
   const canCompact = !!agent.sessionId && !agent.running && !!agent.context && agent.context.used > 0;
   const menu: MenuItem[] = [
     {
-      label: 'Renombrar',
+      label: t('Rename'),
       icon: <Pencil {...ICON} />,
       onSelect: async () => {
-        const title = await askText({ title: 'Renombrar agente', label: 'Nombre', initial: agent.title, confirm: 'Guardar' });
+        const title = await askText({ title: t('Rename agent'), label: t('Name'), initial: agent.title, confirm: t('Save') });
         if (title) cmd('renameAgent', { agentId: agent.id, title });
       },
     },
     {
-      label: 'Copiar comando para la terminal',
-      hint: agent.sessionId ? `Reanuda esta sesión con ${resume}` : 'Disponible después del primer mensaje',
+      label: t('Copy command for the terminal'),
+      hint: agent.sessionId ? t('Resumes this session with {command}', { command: resume }) : t('Available after the first message'),
       icon: <Copy {...ICON} />,
       disabled: !agent.sessionId,
       onSelect: () => {
         const dir = agent.cwd || project.path;
         const text = `cd ${JSON.stringify(dir)} && ${resume} ${agent.sessionId}`;
         navigator.clipboard?.writeText(text).then(
-          () => toast('Comando copiado'),
+          () => toast(t('Command copied')),
           () => toast(text),
         );
       },
     },
     {
-      label: 'Apagar el proceso',
-      hint: 'La conversación se conserva y se reanuda al escribir',
+      label: t('Shut down the process'),
+      hint: t('The conversation is kept and resumes when you write'),
       icon: <Power {...ICON} />,
       disabled: !agent.live || agent.running,
       onSelect: () => cmd('stop', { agentId: agent.id }),
     },
-    { label: 'Historial del proyecto', icon: <History {...ICON} />, onSelect: () => openModal({ kind: 'history', projectId: project.id }) },
-    { label: 'Tablero del proyecto', hint: 'Qué tiene tomado cada agente y lo que se avisan', icon: <MessagesSquare {...ICON} />, onSelect: () => openBoard(project.id) },
-    ...(agent.engine ? [{ label: 'Nuevo Claude Agent aquí', hint: 'En este mismo proyecto, con tu configuración de Anthropic', icon: <Plus {...ICON} />, onSelect: () => cmd('createAgent', { projectId: project.id }) }] : []),
-    ...(agent.engine !== 'codex' ? [{ label: 'Nuevo agente de Codex aquí', hint: 'En este mismo proyecto, con tu cuenta de Codex', icon: <Plus {...ICON} />, onSelect: () => cmd('createAgent', { projectId: project.id, engine: 'codex' }) }] : []),
-    ...(agent.engine !== 'antigravity' && agyReady?.available ? [{ label: 'Nuevo agente de Antigravity aquí', hint: 'En este mismo proyecto, con tu cuenta de Google', icon: <Plus {...ICON} />, onSelect: () => cmd('createAgent', { projectId: project.id, engine: 'antigravity' }) }] : []),
+    { label: t('Project history'), icon: <History {...ICON} />, onSelect: () => openModal({ kind: 'history', projectId: project.id }) },
+    { label: t('Project board'), hint: t('What each agent has claimed and the notices they send each other'), icon: <MessagesSquare {...ICON} />, onSelect: () => openBoard(project.id) },
+    ...(agent.engine ? [{ label: t('New Claude Agent here'), hint: t('In this same project, with your Anthropic setup'), icon: <Plus {...ICON} />, onSelect: () => cmd('createAgent', { projectId: project.id }) }] : []),
+    ...(agent.engine !== 'codex' ? [{ label: t('New Codex agent here'), hint: t('In this same project, with your Codex account'), icon: <Plus {...ICON} />, onSelect: () => cmd('createAgent', { projectId: project.id, engine: 'codex' }) }] : []),
+    ...(agent.engine !== 'antigravity' && agyReady?.available ? [{ label: t('New Antigravity agent here'), hint: t('In this same project, with your Google account'), icon: <Plus {...ICON} />, onSelect: () => cmd('createAgent', { projectId: project.id, engine: 'antigravity' }) }] : []),
+    'divider',
+    ...microItems,
     'divider',
     ...removalItems(agent),
   ];
   return (
     <header className="agent-head">
-      <button className="icon-btn nav-toggle" aria-label="Abrir navegación" onClick={() => set({ navOpen: true })}>
+      <button className="icon-btn nav-toggle" aria-label={t('Open navigation')} onClick={() => set({ navOpen: true })}>
         <MenuIcon {...ICON} />
       </button>
       <BotAvatar avatar={agent.avatar} status={agent.status} size={40} follow />
@@ -143,54 +151,54 @@ function Header({ agent, project, home }: { agent: Agent; project: Project; home
           {agent.engine === 'codex' && <span className="engine">Codex</span>}
           {agent.engine === 'antigravity' && <span className="engine">Antigravity</span>}
           {parent && (
-            <button className="holding" onClick={() => selectAgent(parent.id)} title="Abrir el agente que lo lanzó">
-              Lanzado por: {parent.title}
+            <button className="holding" onClick={() => selectAgent(parent.id)} title={t('Open the agent that launched it')}>
+              {t('Launched by: {name}', { name: parent.title })}
             </button>
           )}
           <span className={`state state-${agent.status}`}>{STATUS_LABEL[agent.status]}</span>
           {holding && (
-            <span className="holding" title={holding.paths.length ? holding.paths.join('\n') : 'Sin rutas'}>
-              Tiene: {holding.what}
+            <span className="holding" title={holding.paths.length ? holding.paths.join('\n') : t('No paths')}>
+              {t('Holding: {what}', { what: holding.what })}
             </span>
           )}
         </p>
       </div>
       <div className="agent-gauges">
         {agent.engine === 'codex' ? (
-          <span className="cost mono" title="Uso de Codex. El importe se estima con los precios de API de OpenAI.">
+          <span className="cost mono" title={t("Codex usage. The amount is estimated at OpenAI's API prices.")}>
             {fmtUse({ usd: ownUsd(agent), tokens: agent.tokens || 0 })}
           </span>
         ) : agent.engine === 'antigravity' ? (
           <>
             <ContextReadout agent={agent} />
-            <span className="cost mono" title="Uso de Antigravity. El importe se estima con los precios de API de Google.">
+            <span className="cost mono" title={t("Antigravity usage. The amount is estimated at Google's API prices.")}>
               {fmtUse({ usd: ownUsd(agent), tokens: agent.tokens || 0 })}
             </span>
           </>
         ) : (
           <>
             <ContextReadout agent={agent} />
-            <span className="cost mono" title="Costo y tokens que reporta Claude Code">
+            <span className="cost mono" title={t('Cost and tokens reported by Claude Code')}>
               {fmtUse({ usd: agent.costUsd || 0, tokens: agent.tokens || 0 })}
             </span>
           </>
         )}
         {project.git && (
-          <button className="btn btn-sm" onClick={() => openModal({ kind: 'changes', agentId: agent.id })} title="Ver lo que cambió en el repositorio">
+          <button className="btn btn-sm" onClick={() => openModal({ kind: 'changes', agentId: agent.id })} title={t('See what changed in the repository')}>
             <FileDiff {...ICON} />
-            <span>Cambios</span>
+            <span>{t('Changes')}</span>
             {!agent.worktree && project.git.dirty > 0 && <span className="mono btn-count">{project.git.dirty}</span>}
           </button>
         )}
-        <button className="btn btn-sm" onClick={() => openBoard(project.id)} title="Tablero del proyecto: qué tiene tomado cada agente y lo que se avisan" aria-label="Tablero del proyecto">
+        <button className="btn btn-sm" onClick={() => openBoard(project.id)} title={t('Project board: what each agent has claimed and the notices they send each other')} aria-label={t('Project board')}>
           <MessagesSquare {...ICON} />
-          <span>Tablero</span>
+          <span>{t('Board')}</span>
           {channel?.claims.length ? <span className="mono btn-count">{channel.claims.length}</span> : null}
         </button>
         {!agent.engine && (
-          <button className="btn btn-sm" disabled={!canCompact} onClick={() => cmd('compact', { agentId: agent.id })} title="Resume la conversación para liberar contexto">
+          <button className="btn btn-sm" disabled={!canCompact} onClick={() => cmd('compact', { agentId: agent.id })} title={t('Summarizes the conversation to free up context')}>
             <Shrink {...ICON} />
-            <span>Compactar</span>
+            <span>{t('Compact')}</span>
           </button>
         )}
         <Menu
@@ -198,7 +206,7 @@ function Header({ agent, project, home }: { agent: Agent; project: Project; home
           align="end"
           width={300}
           trigger={(p) => (
-            <button {...p} className="icon-btn" aria-label="Más acciones">
+            <button {...p} className="icon-btn" aria-label={t('More actions')}>
               <MoreHorizontal {...ICON} />
             </button>
           )}
@@ -241,7 +249,7 @@ function Conversation({ agent, items }: { agent: Agent; items: Item[] }) {
         {empty ? (
           <div className="blank">
             <BotAvatar avatar={agent.avatar} status="idle" size={96} follow hero />
-            <p>Escribe la primera instrucción para este agente</p>
+            <p>{t('Write the first instruction for this agent')}</p>
           </div>
         ) : (
           blocks.map((b) => (b.kind === 'tools' ? <ToolGroup key={b.id} items={b.items} /> : <TranscriptItem key={b.item.id} item={b.item} />))
@@ -260,6 +268,26 @@ function Conversation({ agent, items }: { agent: Agent; items: Item[] }) {
 
 // ---- permission requests -----------------------------------------------------
 
+/** What the card says the agent wants to do: one whole text for each tool, with the file when there is one. */
+function wants(who: string, tool: string, file: string) {
+  switch (tool) {
+    case 'Bash':
+      return t('{who} wants to run a command', { who });
+    case 'Edit':
+    case 'MultiEdit':
+    case 'NotebookEdit':
+      return file ? t('{who} wants to edit {file}', { who, file }) : t('{who} wants to edit a file', { who });
+    case 'Write':
+      return file ? t('{who} wants to write {file}', { who, file }) : t('{who} wants to write a file', { who });
+    case 'Read':
+      return file ? t('{who} wants to read {file}', { who, file }) : t('{who} wants to read a file', { who });
+    case 'WebFetch':
+      return t('{who} wants to open a page', { who });
+    default:
+      return t('{who} wants to use {tool}', { who, tool: tool.replace(/^mcp__/, '').replace(/__/g, ' · ') });
+  }
+}
+
 export function Permission({ agent, project, req }: { agent: Agent; project: Project; req: PermissionRequest }) {
   const [note, setNote] = useState('');
   const codex = useStore((s) => s.engines?.codex);
@@ -273,25 +301,32 @@ export function Permission({ agent, project, req }: { agent: Agent; project: Pro
     // Which model will do it: the one Claude named, or the one Codex has by default.
     const usual = codex?.defaultModel;
     const which = input.model
-      ? (findCodexModel(codex?.models, input.model)?.name ?? String(input.model))
+      ? t('Model: {model}.', { model: findCodexModel(codex?.models, input.model)?.name ?? String(input.model) })
       : usual
-        ? `${findCodexModel(codex?.models, usual)?.name ?? usual}, el que Codex tiene por defecto`
-        : 'el modelo que Codex tiene por defecto';
-    const effort = typeof input.effort === 'string' ? ` Esfuerzo: ${(EFFORT_LABEL[input.effort] ?? input.effort).toLowerCase()}.` : '';
+        ? t("Model: {model}, Codex's default.", { model: findCodexModel(codex?.models, usual)?.name ?? usual })
+        : t("Model: Codex's default model.");
+    const effort = typeof input.effort === 'string' ? t('Effort: {level}.', { level: (EFFORT_LABEL[input.effort] ?? input.effort).toLowerCase() }) : '';
+    // Whole sentences, one after another: which ones depends on what Claude asked for.
+    const about = [
+      input.allow_edits ? t('Codex will be able to edit files in this project.') : t('Codex will only read and answer, without changing anything.'),
+      t('It uses the Codex account set up on this machine.'),
+      which,
+      effort,
+    ]
+      .filter(Boolean)
+      .join(' ');
     return (
       <div className="ask">
         <div className="ask-head">
-          <h3>Claude quiere pasarle esto a Codex</h3>
-          <p>
-            {input.allow_edits ? 'Codex podrá editar archivos de este proyecto.' : 'Codex solo va a leer y responder, sin cambiar nada.'} Usa la cuenta de Codex configurada en esta máquina. Modelo: {which}.{effort}
-          </p>
+          <h3>{t('Claude wants to hand this to Codex')}</h3>
+          <p>{about}</p>
         </div>
         <div className="ask-plan">
           <Prose text={String(input.prompt || '')} />
         </div>
         <div className="ask-actions">
           <button className="btn btn-primary" onClick={() => reply('allow')}>
-            Permitir
+            {t('Allow')}
           </button>
           <form
             className="ask-deny"
@@ -300,9 +335,9 @@ export function Permission({ agent, project, req }: { agent: Agent; project: Pro
               reply('deny', { message: note });
             }}
           >
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Qué hacer en su lugar" aria-label="Mensaje para Claude" />
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('What to do instead')} aria-label={t('Message for Claude')} />
             <button className="btn" type="submit">
-              Rechazar
+              {t('Deny')}
             </button>
           </form>
         </div>
@@ -314,12 +349,12 @@ export function Permission({ agent, project, req }: { agent: Agent; project: Pro
     return (
       <div className="ask">
         <div className="ask-head">
-          <h3>Claude quiere lanzar otro agente{input.title ? `: ${String(input.title)}` : ''}</h3>
+          <h3>{input.title ? t('Claude wants to launch another agent: {title}', { title: String(input.title) }) : t('Claude wants to launch another agent')}</h3>
           <p>
             {withCodex
-              ? 'Será un agente de Codex: edita archivos y corre comandos por su cuenta, dentro de la carpeta de este proyecto, con la cuenta de Codex configurada.'
-              : 'Será un Claude Agent en este mismo proyecto. Empieza en «Pedir permiso»: te pregunta antes de editar o ejecutar algo.'}{' '}
-            Aparece en el tablero, tiene su propio costo y no puede lanzar más agentes.
+              ? t("It will be a Codex agent: it edits files and runs commands on its own, inside this project's folder, with the Codex account that is set up.")
+              : t('It will be a Claude Agent in this same project. It starts in "Ask permission": it asks you before editing or running anything.')}{' '}
+            {t('It shows up on the board, has its own cost and cannot launch more agents.')}
           </p>
         </div>
         <div className="ask-plan">
@@ -327,7 +362,7 @@ export function Permission({ agent, project, req }: { agent: Agent; project: Pro
         </div>
         <div className="ask-actions">
           <button className="btn btn-primary" onClick={() => reply('allow')}>
-            Lanzarlo
+            {t('Launch it')}
           </button>
           <form
             className="ask-deny"
@@ -336,9 +371,9 @@ export function Permission({ agent, project, req }: { agent: Agent; project: Pro
               reply('deny', { message: note });
             }}
           >
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Qué hacer en su lugar" aria-label="Mensaje para Claude" />
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('What to do instead')} aria-label={t('Message for Claude')} />
             <button className="btn" type="submit">
-              Rechazar
+              {t('Deny')}
             </button>
           </form>
         </div>
@@ -347,12 +382,9 @@ export function Permission({ agent, project, req }: { agent: Agent; project: Pro
   }
   const root = agent.cwd || project.path;
   const file = typeof input.file_path === 'string' ? (input.file_path.startsWith(root) ? input.file_path.slice(root.length).replace(/^[\\/]/, '') : input.file_path) : '';
-  const VERB: Record<string, string> = { Bash: 'ejecutar un comando', Edit: 'editar', MultiEdit: 'editar', Write: 'escribir', Read: 'leer', WebFetch: 'abrir una página', NotebookEdit: 'editar' };
   // The card says who is asking: the engine this agent runs on.
   const who = agent.engine === 'antigravity' ? 'Antigravity' : 'Claude';
-  const title = isPlan
-    ? 'Claude terminó el plan'
-    : req.title || (VERB[req.toolName] ? `${who} quiere ${VERB[req.toolName]}${file ? ` ${file}` : ''}` : `${who} quiere usar ${req.toolName.replace(/^mcp__/, '').replace(/__/g, ' · ')}`);
+  const title = isPlan ? t('Claude finished the plan') : req.title || wants(who, req.toolName, file);
   let preview: ReactNode = null;
   if (req.toolName === 'Bash') preview = <pre className="code ask-code">{String(input.command || '')}</pre>;
   else if (req.toolName === 'Edit' && typeof input.old_string === 'string') preview = <EditDiff before={input.old_string} after={String(input.new_string ?? '')} />;
@@ -360,7 +392,7 @@ export function Permission({ agent, project, req }: { agent: Agent; project: Pro
   else if (req.toolName === 'Write') preview = <EditDiff before="" after={String(input.content ?? '').split('\n').slice(0, 60).join('\n')} />;
   else if (input.url) preview = <pre className="code ask-code">{String(input.url)}</pre>;
   else if (!file && Object.keys(input).length) preview = <pre className="code ask-code">{JSON.stringify(input, null, 2)}</pre>;
-  const blurb = req.description || (req.toolName === 'Bash' && input.description ? String(input.description) : req.blockedPath ? `Fuera de la carpeta del proyecto: ${req.blockedPath}` : '');
+  const blurb = req.description || (req.toolName === 'Bash' && input.description ? String(input.description) : req.blockedPath ? t('Outside the project folder: {path}', { path: req.blockedPath }) : '');
 
   return (
     <div className="ask">
@@ -377,11 +409,11 @@ export function Permission({ agent, project, req }: { agent: Agent; project: Pro
       )}
       <div className="ask-actions">
         <button className="btn btn-primary" onClick={() => reply('allow')}>
-          {isPlan ? 'Aprobar el plan' : 'Permitir'}
+          {isPlan ? t('Approve the plan') : t('Allow')}
         </button>
         {req.canAlways && !isPlan && (
           <button className="btn" onClick={() => reply('always')} title={req.alwaysLabel}>
-            Permitir siempre
+            {t('Always allow')}
             {req.alwaysLabel && <span className="mono ask-rule">{req.alwaysLabel}</span>}
           </button>
         )}
@@ -392,9 +424,9 @@ export function Permission({ agent, project, req }: { agent: Agent; project: Pro
             reply('deny', { message: note });
           }}
         >
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={isPlan ? 'Qué cambiar del plan' : 'Qué hacer en su lugar'} aria-label="Mensaje para Claude" />
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={isPlan ? t('What to change in the plan') : t('What to do instead')} aria-label={t('Message for Claude')} />
           <button className="btn" type="submit">
-            {isPlan ? 'Seguir planeando' : 'Rechazar'}
+            {isPlan ? t('Keep planning') : t('Deny')}
           </button>
         </form>
       </div>
@@ -421,7 +453,7 @@ function Question({ agent, req }: { agent: Agent; req: PermissionRequest }) {
         <fieldset key={i} className="ask-q">
           <legend>
             {q.question}
-            {q.multiSelect && <span className="ask-multi">Puedes elegir varias</span>}
+            {q.multiSelect && <span className="ask-multi">{t('You can pick several')}</span>}
           </legend>
           {q.options.map((o) => {
             const on = (picked[i] || []).includes(o.label);
@@ -447,15 +479,15 @@ function Question({ agent, req }: { agent: Agent; req: PermissionRequest }) {
               </button>
             );
           })}
-          <input className="ask-other" value={other[i] || ''} onChange={(e) => setOther((s) => ({ ...s, [i]: e.target.value }))} placeholder="Otra respuesta" />
+          <input className="ask-other" value={other[i] || ''} onChange={(e) => setOther((s) => ({ ...s, [i]: e.target.value }))} placeholder={t('Another answer')} />
         </fieldset>
       ))}
       <div className="ask-actions">
         <button className="btn btn-primary" disabled={!complete} onClick={submit}>
-          Responder
+          {t('Answer')}
         </button>
         <button className="btn" onClick={() => cmd('permission', { agentId: agent.id, requestId: req.id, decision: 'deny' })}>
-          Omitir
+          {t('Skip')}
         </button>
       </div>
     </div>
@@ -509,7 +541,7 @@ export async function toFile(file: File): Promise<FileAttachment | null> {
       reader.readAsDataURL(file);
     });
     const data = url.slice(url.indexOf(',') + 1);
-    return data ? { name: file.name || 'archivo', size: file.size, data } : null;
+    return data ? { name: file.name || t('file'), size: file.size, data } : null;
   } catch {
     return null;
   }
@@ -556,7 +588,10 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
   const send = () => {
     if (!text.trim() && !images.length && !files.length) return;
     cmd('send', { agentId: agent.id, text, images: images.map(({ mediaType, data }) => ({ mediaType, data })), files: files.map(({ name, data }) => ({ name, data })), also: extras });
-    if (extras.length) toast(`También salió con ${extras.map((e) => ENGINE_NAME[e]).join(' y ')}: cada uno trabaja en su propio agente, en este proyecto`);
+    // At most two others: there are three engines and one of them is this agent's.
+    const [first, second] = extras.map((e) => ENGINE_NAME[e]);
+    if (second) toast(t('Also sent to {first} and {second}: each one works in its own agent, in this project', { first, second }));
+    else if (first) toast(t('Also sent to {engine}: each one works in its own agent, in this project', { engine: first }));
     setAlso([]);
     update('');
     setImages([]);
@@ -575,16 +610,16 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
       if (pic) {
         pics.push(pic);
       } else if (file.size > FILE_LIMIT) {
-        why = `«${file.name}» pesa más de 20 MB`;
+        why = t('"{name}" is larger than 20 MB', { name: file.name });
       } else if (file.size > room) {
-        why = 'Entre todos los archivos de un mensaje caben 30 MB';
+        why = t('The files in one message can add up to 30 MB');
       } else {
         const doc = await toFile(file);
         if (doc) {
           docs.push(doc);
           room -= doc.size;
         } else {
-          why = `No se pudo leer «${file.name}»`;
+          why = t('Could not read "{name}"', { name: file.name });
         }
       }
     }
@@ -643,25 +678,25 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
   const codexModel = findCodexModel(known, agent.model);
   const codexModels: MenuItem[] = [
     {
-      label: 'Por defecto',
-      hint: codexReady?.defaultModel ? `El que Codex tiene configurado: ${findCodexModel(known, codexReady.defaultModel)?.name ?? codexReady.defaultModel}` : 'El modelo que Codex tiene configurado',
+      label: t('Default'),
+      hint: codexReady?.defaultModel ? t('The one set in Codex: {model}', { model: findCodexModel(known, codexReady.defaultModel)?.name ?? codexReady.defaultModel }) : t('The model set in Codex'),
       selected: agent.model === 'default',
       onSelect: () => cmd('setModel', { agentId: agent.id, model: 'default' }),
     },
     ...known.map((m) => ({ label: m.name, hint: m.description, selected: m.value === codexModel?.value, onSelect: () => cmd('setModel', { agentId: agent.id, model: m.value }) })),
     ...(agent.model !== 'default' && !codexModel ? [{ label: agent.model, selected: true, onSelect: () => {} }] : []),
     {
-      label: 'Otro modelo',
-      hint: 'Escribe su nombre tal como lo usa Codex',
+      label: t('Another model'),
+      hint: t('Type its name the way Codex uses it'),
       onSelect: async () => {
-        const name = await askText({ title: 'Modelo de Codex', label: 'Nombre del modelo', initial: agent.model === 'default' ? '' : agent.model, confirm: 'Usar' });
+        const name = await askText({ title: t('Codex model'), label: t('Model name'), initial: agent.model === 'default' ? '' : agent.model, confirm: t('Use') });
         if (name) cmd('setModel', { agentId: agent.id, model: name.trim() });
       },
     },
   ];
   // Antigravity's models are the ones its CLI lists for this account: Gemini, and whatever else the plan includes.
   const agyModels: MenuItem[] = [
-    { label: 'Por defecto', hint: 'El modelo que Antigravity tiene configurado', selected: agent.model === 'default', onSelect: () => cmd('setModel', { agentId: agent.id, model: 'default' }) },
+    { label: t('Default'), hint: t('The model set in Antigravity'), selected: agent.model === 'default', onSelect: () => cmd('setModel', { agentId: agent.id, model: 'default' }) },
     ...(agyReady?.models ?? []).map((m) => ({ label: m.name, hint: m.description, selected: m.value === agent.model, onSelect: () => cmd('setModel', { agentId: agent.id, model: m.value }) })),
     ...(agent.model !== 'default' && !agyModel ? [{ label: agent.model, selected: true, onSelect: () => {} }] : []),
   ];
@@ -680,37 +715,37 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
   const moveTo = async (e: Engine) => {
     if (e === own) return;
     const ok = await askConfirm({
-      title: `Continuar con ${ENGINE_NAME[e]}`,
-      body: `La conversación sigue aquí mismo. ${ENGINE_NAME[e]} empieza sin memoria de lo anterior, así que Puente le pasa lo que se habló y se hizo con ${ENGINE_NAME[own]} junto con tu siguiente mensaje. Arranca con el modelo y el modo que usaste la última vez con ${ENGINE_NAME[e]}.`,
-      confirm: 'Continuar',
+      title: t('Continue with {engine}', { engine: ENGINE_NAME[e] }),
+      body: t('The conversation continues right here. {next} starts with no memory of what came before, so Puente passes it what was said and done with {current} along with your next message. It starts with the model and mode you last used with {next}.', { next: ENGINE_NAME[e], current: ENGINE_NAME[own] }),
+      confirm: t('Continue'),
     });
     if (ok) cmd('setEngine', { agentId: agent.id, engine: e });
   };
   const busy = agent.running || agent.pending.length > 0;
   const moveItems: MenuItem[] = [
-    { heading: busy ? 'Interrumpe al agente para cambiarlo' : 'Continuar esta conversación con' },
-    { label: 'Claude Agent', hint: 'Usa la configuración de Anthropic', selected: own === 'claude', disabled: busy, onSelect: () => moveTo('claude') },
+    { heading: busy ? t('Interrupt the agent to switch it') : t('Continue this conversation with') },
+    { label: 'Claude Agent', hint: t('Uses your Anthropic setup'), selected: own === 'claude', disabled: busy, onSelect: () => moveTo('claude') },
     {
       label: 'Codex',
-      hint: !codexReady?.available ? 'No está instalado en esta máquina' : !codexReady.loggedIn ? 'Falta iniciar sesión. Abre Cuentas de agentes' : 'Usa la cuenta de Codex configurada',
+      hint: !codexReady?.available ? t('Not installed on this machine') : !codexReady.loggedIn ? t('Not signed in yet. Open Agent accounts') : t('Uses the Codex account that is set up'),
       selected: own === 'codex',
       disabled: busy || !codexReady?.available,
       onSelect: () => moveTo('codex'),
     },
     {
       label: 'Antigravity',
-      hint: !agyReady?.available ? 'No está instalado en esta máquina' : agyReady.loggedIn === false ? 'Falta iniciar sesión. Abre Cuentas de agentes' : 'Usa tu cuenta de Google',
+      hint: !agyReady?.available ? t('Not installed on this machine') : agyReady.loggedIn === false ? t('Not signed in yet. Open Agent accounts') : t('Uses your Google account'),
       selected: own === 'antigravity',
       disabled: busy || !agyReady?.available,
       onSelect: () => moveTo('antigravity'),
     },
   ];
   const engineItems: MenuItem[] = [
-    { heading: 'Uno o varios · cada uno en su propio agente' },
-    { label: 'Claude Agent', hint: 'Usa la configuración de Anthropic', selected: chosen('claude'), keepOpen: true, onSelect: () => tick('claude') },
+    { heading: t('One or several · each in its own agent') },
+    { label: 'Claude Agent', hint: t('Uses your Anthropic setup'), selected: chosen('claude'), keepOpen: true, onSelect: () => tick('claude') },
     {
       label: 'Codex',
-      hint: !codexReady?.available ? 'No está instalado en esta máquina' : !codexReady.loggedIn ? 'Falta iniciar sesión. Abre Cuentas de agentes' : 'Usa la cuenta de Codex configurada',
+      hint: !codexReady?.available ? t('Not installed on this machine') : !codexReady.loggedIn ? t('Not signed in yet. Open Agent accounts') : t('Uses the Codex account that is set up'),
       selected: chosen('codex'),
       disabled: !codexReady?.available,
       keepOpen: true,
@@ -718,7 +753,7 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
     },
     {
       label: 'Antigravity',
-      hint: !agyReady?.available ? 'No está instalado en esta máquina' : agyReady.loggedIn === false ? 'Falta iniciar sesión. Abre Cuentas de agentes' : 'Usa tu cuenta de Google',
+      hint: !agyReady?.available ? t('Not installed on this machine') : agyReady.loggedIn === false ? t('Not signed in yet. Open Agent accounts') : t('Uses your Google account'),
       selected: chosen('antigravity'),
       disabled: !agyReady?.available,
       keepOpen: true,
@@ -726,7 +761,7 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
     },
   ];
   const effortItems: MenuItem[] = [
-    { label: 'Por defecto', hint: 'El nivel que el modelo trae configurado', selected: !agent.effort, onSelect: () => cmd('setEffort', { agentId: agent.id, effort: null }) },
+    { label: t('Default'), hint: t('The level the model comes set to'), selected: !agent.effort, onSelect: () => cmd('setEffort', { agentId: agent.id, effort: null }) },
     ...efforts.map((e) => ({ label: EFFORT_LABEL[e] ?? e, selected: agent.effort === e, onSelect: () => cmd('setEffort', { agentId: agent.id, effort: e }) })),
   ];
   const modeItems: MenuItem[] = modes.map((m) => ({
@@ -738,8 +773,8 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
       if (m.value === risky) {
         const ok = await askConfirm(
           isCodex
-            ? { title: 'Dar acceso total a Codex', body: 'Codex va a trabajar sin aislamiento: puede tocar cualquier archivo de esta máquina y usar la red, sin preguntarte. Úsalo solo en tareas en las que confías.', confirm: 'Dar acceso total', danger: true }
-            : { title: 'Trabajar sin permisos', body: isAgy ? 'Antigravity va a editar archivos y ejecutar comandos en esta máquina sin preguntarte: Puente le dice que sí a todo lo que pida. Úsalo solo en proyectos donde confías en la tarea.' : 'El agente va a editar archivos y ejecutar comandos en esta máquina sin preguntarte. Úsalo solo en proyectos donde confías en la tarea.', confirm: 'Activar', danger: true },
+            ? { title: t('Give Codex full access'), body: t('Codex will work without a sandbox: it can touch any file on this machine and use the network, without asking you. Use it only for tasks you trust.'), confirm: t('Give full access'), danger: true }
+            : { title: t('Work without permissions'), body: isAgy ? t('Antigravity will edit files and run commands on this machine without asking you: Puente says yes to everything it asks for. Use it only in projects where you trust the task.') : t('The agent will edit files and run commands on this machine without asking you. Use it only in projects where you trust the task.'), confirm: t('Turn on'), danger: true },
         );
         if (!ok) return;
       }
@@ -780,7 +815,7 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
               {images.map((img, i) => (
                 <div key={i} className="attachment">
                   <img src={img.url} alt="" />
-                  <button aria-label="Quitar imagen" onClick={() => setImages((cur) => cur.filter((_, j) => j !== i))}>
+                  <button aria-label={t('Remove image')} onClick={() => setImages((cur) => cur.filter((_, j) => j !== i))}>
                     <X size={12} strokeWidth={2} />
                   </button>
                 </div>
@@ -790,7 +825,7 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
                   <FileText {...ICON} />
                   <span className="file-name">{f.name}</span>
                   <span className="file-size mono">{fmtBytes(f.size)}</span>
-                  <button aria-label={`Quitar ${f.name}`} onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))}>
+                  <button aria-label={t('Remove {name}', { name: f.name })} onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))}>
                     <X size={12} strokeWidth={2} />
                   </button>
                 </div>
@@ -799,9 +834,10 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
           )}
           <textarea
             ref={area}
+            data-composer
             value={text}
             rows={1}
-            placeholder={agent.running ? 'Deja un mensaje en cola' : 'Instrucción para el agente'}
+            placeholder={agent.running ? t('Leave a message in the queue') : t('Instruction for the agent')}
             onChange={(e) => update(e.target.value)}
             onPaste={(e) => {
               // Text pasted as text stays text; a copied file or a screenshot is attached.
@@ -830,7 +866,7 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
           />
           <div className="composer-bar">
             <div className="pickers">
-              <button className="icon-btn" onClick={() => picker.current?.click()} title="Adjuntar archivos o imágenes" aria-label="Adjuntar archivos o imágenes">
+              <button className="icon-btn" onClick={() => picker.current?.click()} title={t('Attach files or images')} aria-label={t('Attach files or images')}>
                 <Paperclip {...ICON} />
               </button>
               <input
@@ -843,25 +879,25 @@ function Composer({ agent, started }: { agent: Agent; started: boolean }) {
                   e.target.value = '';
                 }}
               />
-              <Picker label="Con" value={extras.length ? `${engineName} +${extras.length}` : engineName} items={started ? moveItems : engineItems} width={300} />
+              <Picker label={t('With')} value={extras.length ? `${engineName} +${extras.length}` : engineName} items={started ? moveItems : engineItems} width={300} />
               <Picker
-                label="Modelo"
-                value={isCodex ? (agent.model === 'default' ? 'Por defecto' : (codexModel?.name ?? agent.model)) : isAgy ? (agent.model === 'default' ? 'Por defecto' : (agyModel?.name ?? agent.model)) : (model?.name ?? agent.model)}
+                label={t('Model')}
+                value={isCodex ? (agent.model === 'default' ? t('Default') : (codexModel?.name ?? agent.model)) : isAgy ? (agent.model === 'default' ? t('Default') : (agyModel?.name ?? agent.model)) : (model?.name ?? agent.model)}
                 items={modelItems}
                 width={320}
               />
-              {efforts.length > 0 && <Picker label="Effort" value={agent.effort ? EFFORT_LABEL[agent.effort] ?? agent.effort : 'Por defecto'} items={effortItems} width={260} />}
-              <Picker label="Modo" value={mode.label} items={modeItems} width={300} tone={mode.value === risky ? 'danger' : undefined} />
+              {efforts.length > 0 && <Picker label={t('Effort')} value={agent.effort ? EFFORT_LABEL[agent.effort] ?? agent.effort : t('Default')} items={effortItems} width={260} />}
+              <Picker label={t('Mode')} value={mode.label} items={modeItems} width={300} tone={mode.value === risky ? 'danger' : undefined} />
             </div>
             <div className="composer-actions">
               {agent.running && (
-                <button className="btn btn-stop" onClick={() => cmd('interrupt', { agentId: agent.id })} title="Interrumpir (Esc)">
+                <button className="btn btn-stop" onClick={() => cmd('interrupt', { agentId: agent.id })} title={t('Interrupt (Esc)')}>
                   <Square size={12} strokeWidth={0} fill="currentColor" />
-                  <span>Interrumpir</span>
+                  <span>{t('Interrupt')}</span>
                 </button>
               )}
               <Metal on={(!!text.trim() || images.length > 0 || files.length > 0) && !(agent.running && !agent.pending.length)}>
-                <button className="btn btn-primary btn-send" disabled={!text.trim() && !images.length && !files.length} onClick={send} aria-label="Enviar" title="Enviar (Enter)">
+                <button className="btn btn-primary btn-send" data-composer-send disabled={!text.trim() && !images.length && !files.length} onClick={send} aria-label={t('Send')} title={t('Send (Enter)')}>
                   <ArrowUp size={16} strokeWidth={2} />
                 </button>
               </Metal>

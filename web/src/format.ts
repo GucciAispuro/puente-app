@@ -1,3 +1,4 @@
+import { t, tc } from './i18n';
 import type { Status } from './store';
 
 export const fmtTokens = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n));
@@ -49,56 +50,56 @@ export function fmtDuration(ms: number) {
 
 export function fmtAgo(ts: number) {
   const s = Math.round((Date.now() - ts) / 1000);
-  if (s < 60) return 'hace un momento';
+  if (s < 60) return t('just now');
   const m = Math.round(s / 60);
-  if (m < 60) return `hace ${m} min`;
+  if (m < 60) return t('{m} min ago', { m });
   const h = Math.round(m / 60);
-  if (h < 24) return `hace ${h} h`;
+  if (h < 24) return t('{h} h ago', { h });
   const d = Math.round(h / 24);
-  return d === 1 ? 'ayer' : `hace ${d} días`;
+  return d === 1 ? t('yesterday') : t('{d} days ago', { d });
 }
 
 export const STATUS_LABEL: Record<Status, string> = {
-  idle: 'Quieto',
-  thinking: 'Trabajando',
-  working: 'Trabajando',
-  waiting: 'Te necesita',
-  blocked: 'Se detuvo',
-  done: 'Listo',
+  idle: t('Idle'),
+  thinking: t('Working'),
+  working: t('Working'),
+  waiting: t('Needs you'),
+  blocked: t('Stopped'),
+  done: t('Done'),
 };
 
 export const EFFORT_LABEL: Record<string, string> = {
-  low: 'Bajo',
-  medium: 'Medio',
-  high: 'Alto',
-  xhigh: 'Muy alto',
-  max: 'Máximo',
+  low: tc('effort', 'Low'),
+  medium: tc('effort', 'Medium'),
+  high: tc('effort', 'High'),
+  xhigh: tc('effort', 'Extra high'),
+  max: tc('effort', 'Max'),
 };
 
 export const MODES: { value: string; label: string; hint: string }[] = [
-  { value: 'default', label: 'Pedir permiso', hint: 'Pregunta antes de editar o ejecutar' },
-  { value: 'acceptEdits', label: 'Aceptar ediciones', hint: 'Edita archivos sin preguntar' },
-  { value: 'plan', label: 'Plan', hint: 'Investiga y propone, no cambia nada' },
-  { value: 'auto', label: 'Automático', hint: 'Un clasificador decide qué se permite' },
-  { value: 'bypassPermissions', label: 'Sin permisos', hint: 'Ejecuta todo sin preguntar' },
+  { value: 'default', label: t('Ask permission'), hint: t('Asks before editing or running anything') },
+  { value: 'acceptEdits', label: t('Accept edits'), hint: t('Edits files without asking') },
+  { value: 'plan', label: t('Plan'), hint: t('Researches and proposes, changes nothing') },
+  { value: 'auto', label: t('Automatic'), hint: t('A classifier decides what is allowed') },
+  { value: 'bypassPermissions', label: t('Bypass permissions'), hint: t('Runs everything without asking') },
 ];
 
 /** Codex cannot ask before each action: what it may do is one of these levels. */
 export const CODEX_MODES: { value: string; label: string; hint: string }[] = [
-  { value: 'read-only', label: 'Solo lectura', hint: 'Lee y responde, no cambia nada' },
-  { value: 'workspace-write', label: 'Editar el proyecto', hint: 'Edita y ejecuta dentro de la carpeta, sin red' },
-  { value: 'danger-full-access', label: 'Acceso total', hint: 'Sin aislamiento: toda la máquina y la red' },
+  { value: 'read-only', label: t('Read only'), hint: t('Reads and answers, changes nothing') },
+  { value: 'workspace-write', label: t('Edit the project'), hint: t('Edits and runs inside the folder, with no network') },
+  { value: 'danger-full-access', label: t('Full access'), hint: t('No sandbox: the whole machine and the network') },
 ];
 
 export const CODEX_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 
 /** What an Antigravity agent does without asking. The last one is Puente's: it answers yes to everything Antigravity asks. */
 export const AGY_MODES: { value: string; label: string; hint: string }[] = [
-  { value: 'default', label: 'Pedir permiso', hint: 'Pregunta antes de editar o ejecutar' },
-  { value: 'accept-edits', label: 'Aceptar ediciones', hint: 'Edita archivos del proyecto sin preguntar' },
-  { value: 'auto', label: 'Automático', hint: 'Edita y corre comandos seguros; pregunta antes de lo irreversible' },
-  { value: 'plan', label: 'Plan', hint: 'Planea con cuidado antes de ejecutar' },
-  { value: 'bypass', label: 'Sin permisos', hint: 'Edita y ejecuta todo sin preguntarte' },
+  { value: 'default', label: t('Ask permission'), hint: t('Asks before editing or running anything') },
+  { value: 'accept-edits', label: t('Accept edits'), hint: t('Edits project files without asking') },
+  { value: 'auto', label: t('Automatic'), hint: t('Edits and runs safe commands; asks before anything irreversible') },
+  { value: 'plan', label: t('Plan'), hint: t('Plans carefully before acting') },
+  { value: 'bypass', label: t('Bypass permissions'), hint: t('Edits and runs everything without asking you') },
 ];
 
 /**
@@ -113,11 +114,11 @@ export function findCodexModel<M extends { value: string; name: string }>(models
 }
 
 export const FALLBACK_MODELS = [
-  { value: 'default', name: 'Por defecto', description: 'El modelo configurado en Claude Code', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { value: 'fable', name: 'Fable', description: 'El más capaz, para tareas largas y difíciles', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { value: 'opus', name: 'Opus', description: 'Para trabajo complejo del día a día', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { value: 'sonnet', name: 'Sonnet', description: 'Eficiente para tareas de rutina', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { value: 'haiku', name: 'Haiku', description: 'El más rápido', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { value: 'default', name: t('Default'), description: t('The model set in Claude Code'), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { value: 'fable', name: 'Fable', description: t('The most capable, for long, hard tasks'), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { value: 'opus', name: 'Opus', description: t('For complex everyday work'), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { value: 'sonnet', name: 'Sonnet', description: t('Efficient for routine tasks'), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { value: 'haiku', name: 'Haiku', description: t('The fastest'), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
 ];
 
 /** Last two path segments, enough to recognize a file without the noise. */

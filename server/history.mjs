@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { HOME } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const DIR = path.join(HOME, 'history');
 fs.mkdirSync(DIR, { recursive: true });
@@ -24,12 +25,12 @@ const duration = (ms) => {
 };
 
 function markdown(e) {
-  const lines = [`## ${stamp(e.ts)} · ${e.agentTitle}`, '', `**Pedido:** ${e.prompt}`];
-  if (e.summary) lines.push('', `**Resultado:** ${e.summary}`);
-  if (e.outcome === 'interrupted') lines.push('', 'Se interrumpió antes de terminar.');
-  if (e.outcome === 'error') lines.push('', 'Terminó con un error.');
+  const lines = [`## ${stamp(e.ts)} · ${e.agentTitle}`, '', t('**Request:** {prompt}', { prompt: e.prompt })];
+  if (e.summary) lines.push('', t('**Result:** {summary}', { summary: e.summary }));
+  if (e.outcome === 'interrupted') lines.push('', t('It was interrupted before finishing.'));
+  if (e.outcome === 'error') lines.push('', t('It ended with an error.'));
   lines.push('');
-  if (e.files.length) lines.push(`- Archivos: ${e.files.map((f) => `\`${f}\``).join(', ')}`);
+  if (e.files.length) lines.push(t('- Files: {files}', { files: e.files.map((f) => `\`${f}\``).join(', ') }));
   if (e.commits.length) lines.push(`- Commits: ${e.commits.map((c) => `\`${c}\``).join(', ')}`);
   lines.push(`- ${duration(e.durationMs)} · $${e.costUsd.toFixed(2)}`, '');
   return lines.join('\n');
@@ -43,7 +44,7 @@ export async function logTurn(project, entry) {
       const file = path.join(project.path, REPO_LOG);
       await fsp.mkdir(path.dirname(file), { recursive: true });
       const exists = await fsp.access(file).then(() => true, () => false);
-      const head = exists ? '' : '# Bitácora\n\nLo que hicieron los agentes en este proyecto, turno por turno. La escribe Puente.\n\n';
+      const head = exists ? '' : `# ${t('Log')}\n\n${t('What the agents did in this project, turn by turn. Puente writes it.')}\n\n`;
       await fsp.appendFile(file, head + markdown(entry) + '\n');
     }
   } catch (err) {

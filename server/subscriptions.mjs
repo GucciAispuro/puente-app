@@ -4,6 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import { codexBin, setCodexLogin } from './codex.mjs';
 import { agyBin, setAgyLogin } from './antigravity.mjs';
 import { claudeInstalled } from './claude.mjs';
+import { t } from './i18n.mjs';
 
 const cli = { codex: codexBin, antigravity: agyBin };
 const native = (bin) => bin && (process.platform !== 'win32' || !/\.(cmd|bat)$/i.test(bin));
@@ -46,17 +47,17 @@ let signingIn;
 
 /** The desktop shell owns the process. Only the provider's own CLI handles authentication. */
 export async function startSubscriptionLogin(provider) {
-  if (!Object.hasOwn(cli, provider)) throw new Error('Proveedor desconocido.');
-  if (signingIn) throw new Error('Ya hay un inicio de sesión en curso.');
+  if (!Object.hasOwn(cli, provider)) throw new Error(t('Unknown provider.'));
+  if (signingIn) throw new Error(t('A sign-in is already in progress.'));
   const bin = cli[provider]();
-  if (!native(bin)) throw new Error('Inicia sesión con el comando indicado en una terminal de esta máquina.');
+  if (!native(bin)) throw new Error(t('Sign in with the command shown, in a terminal on this machine.'));
   signingIn = new Promise((resolve, reject) => {
     const child = spawn(bin, ['login'], { cwd, stdio: 'ignore', windowsHide: true });
     const timeout = setTimeout(() => child.kill(), 180_000);
-    child.once('error', () => reject(new Error(`No se pudo abrir ${path.basename(bin)}. Usa el comando indicado en una terminal.`)));
+    child.once('error', () => reject(new Error(t('Could not open {name}. Use the command shown, in a terminal.', { name: path.basename(bin) }))));
     child.once('close', (code) => {
       if (code === 0) resolve();
-      else reject(new Error('El inicio de sesión se cerró sin confirmación. Puedes reintentarlo o usar la terminal.'));
+      else reject(new Error(t('The sign-in closed without confirmation. You can try again or use the terminal.')));
     });
     child.once('close', () => clearTimeout(timeout));
   });

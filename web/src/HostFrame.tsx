@@ -6,12 +6,13 @@ import { ArrowLeft, RotateCw } from 'lucide-react';
 import { DistortionWave } from 'distortion-waves';
 import { VoiceRing } from 'voice-ring';
 import { leaveHost, loadHosts, useStore, type TailnetHost } from './store';
+import { t } from './i18n';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
 const SYSTEMS: Record<string, string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
 
 export function HostFrame({ host }: { host: TailnetHost & { agent?: string } }) {
-  const here = useStore((s) => s.host?.name?.split('.')[0]) ?? 'esta máquina';
+  const here = useStore((s) => s.host?.name?.split('.')[0]) ?? t('this machine');
   // What the tailnet says about that machine now, which may differ from when it was opened.
   const now = useStore((s) => s.hosts?.find((h) => h.name === host.name));
   const gone = !!now && !now.url;
@@ -36,39 +37,39 @@ export function HostFrame({ host }: { host: TailnetHost & { agent?: string } }) 
   };
 
   return (
-    <div className="host-frame" role="region" aria-label={`Puente de ${host.name}`}>
+    <div className="host-frame" role="region" aria-label={t("{name}'s Puente", { name: host.name })}>
       <header className="host-bar">
-        <button className="btn btn-sm" onClick={leaveHost} title={`Volver al Puente de ${here}`}>
+        <button className="btn btn-sm" onClick={leaveHost} title={t("Back to {name}'s Puente", { name: here })}>
           <ArrowLeft {...ICON} />
           <span>{here}</span>
         </button>
-        <span className="host-now" title={gone ? `${host.name} dejó de responder` : `Estás usando ${host.name} desde ${here}`}>
+        <span className="host-now" title={gone ? t('{name} stopped responding', { name: host.name }) : t('You are using {name} from {here}', { name: host.name, here })}>
           <i className={gone ? '' : 'on'} />
           <span className="mono">{host.name}</span>
           <span className="host-sys">{SYSTEMS[host.system.toLowerCase()] ?? host.system}</span>
         </span>
-        <button className="icon-btn" onClick={reload} title="Volver a cargar" aria-label="Volver a cargar">
+        <button className="icon-btn" onClick={reload} title={t('Reload')} aria-label={t('Reload')}>
           <RotateCw {...ICON} />
         </button>
       </header>
       {gone ? (
         <div className="machine-note host-wait">
-          <p>{now?.online ? `${host.name} está encendida, pero su Puente dejó de responder.` : `${host.name} se apagó o perdió la conexión con tu tailnet.`}</p>
+          <p>{now?.online ? t('{name} is on, but its Puente stopped responding.', { name: host.name }) : t('{name} was turned off or lost its connection to your tailnet.', { name: host.name })}</p>
           <button className="btn" onClick={reload}>
             <RotateCw {...ICON} />
-            <span>Reintentar</span>
+            <span>{t('Retry')}</span>
           </button>
         </div>
       ) : (
         <>
-          <iframe key={`${round}-${host.agent ?? ''}`} src={`${host.url}/${host.agent ? `?agent=${encodeURIComponent(host.agent)}` : ''}`} title={`Puente de ${host.name}`} allow="clipboard-read; clipboard-write; fullscreen" onLoad={() => setLoaded(true)} />
+          <iframe key={`${round}-${host.agent ?? ''}`} src={`${host.url}/${host.agent ? `?agent=${encodeURIComponent(host.agent)}` : ''}`} title={t("{name}'s Puente", { name: host.name })} allow="clipboard-read; clipboard-write; fullscreen" onLoad={() => setLoaded(true)} />
           {!arrived && (
             <DistortionWave key={round} className="host-wait" type="center" palette="ocean" revealed={loaded} source={ring} revealedContent={<div className="host-clear" />} onFinish={(open) => open && setArrived(true)}>
               <div className="host-cover" role="status">
                 <span ref={ring} className="host-ring">
                   <VoiceRing size={132} state="processing" theme={theme} aria-hidden />
                 </span>
-                <p>Abriendo {host.name}</p>
+                <p>{t('Opening {name}', { name: host.name })}</p>
               </div>
             </DistortionWave>
           )}

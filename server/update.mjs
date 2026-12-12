@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HOME } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const WIN = process.platform === 'win32';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -26,8 +27,8 @@ const git = (args, timeout = 60_000) =>
 
 /** Why this Puente cannot update itself, or '' when it can. */
 function unsupported(embedded) {
-  if (embedded) return 'Esta es la app de escritorio. Se actualiza instalando una versión nueva de la app.';
-  if (!fs.existsSync(path.join(ROOT, '.git'))) return 'Este Puente no corre desde un repositorio de git.';
+  if (embedded) return t('This is the desktop app. It is updated by installing a new version of the app.');
+  if (!fs.existsSync(path.join(ROOT, '.git'))) return t('This Puente does not run from a git repository.');
   return '';
 }
 
@@ -72,7 +73,7 @@ function step(name, cmd, args, timeout) {
     const child = spawn(cmd, args, { cwd: ROOT, shell: WIN && cmd === 'npm', windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', CI: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
     const timer = setTimeout(() => {
       child.kill();
-      reject(new Error(`${name}: no terminó en ${Math.round(timeout / 60_000)} minutos`));
+      reject(new Error(t('{step}: did not finish in {minutes} minutes', { step: name, minutes: Math.round(timeout / 60_000) })));
     }, timeout);
     child.stdout.on('data', (d) => say(d));
     child.stderr.on('data', (d) => say(d));
@@ -83,7 +84,7 @@ function step(name, cmd, args, timeout) {
     child.on('close', (code) => {
       clearTimeout(timer);
       if (code === 0) resolve();
-      else reject(new Error(`${name} falló (código ${code})`));
+      else reject(new Error(t('{step} failed (code {code})', { step: name, code })));
     });
   });
 }
@@ -96,7 +97,7 @@ function step(name, cmd, args, timeout) {
  */
 function restart({ port, shutdown }) {
   job.restarting = true;
-  job.step = 'Reiniciando Puente';
+  job.step = t('Restarting Puente');
   const supervised = process.env.pm_id !== undefined || !!process.env.INVOCATION_ID;
   if (!supervised) {
     const out = fs.openSync(RESTART_LOG, 'w');
@@ -119,8 +120,8 @@ function restart({ port, shutdown }) {
 export function startUpdate({ embedded, confirm, only, port, shutdown }) {
   const reason = unsupported(embedded);
   if (reason) return reason;
-  if (confirm !== os.hostname()) return 'Falta confirmar la acción';
-  if (job.running || job.restarting) return 'Ya hay una actualización en marcha';
+  if (confirm !== os.hostname()) return t('The action was not confirmed');
+  if (job.running || job.restarting) return t('An update is already in progress');
   Object.assign(job, { running: true, step: '', log: [], error: '' });
   (async () => {
     try {
@@ -129,11 +130,11 @@ export function startUpdate({ embedded, confirm, only, port, shutdown }) {
         const dirty = await git(['status', '--porcelain', '--untracked-files=no']);
         // Matched by its end: the output arrives trimmed, so the two status columns of the first line cannot be counted on.
         if (dirty.out.split('\n').some((l) => /(^|\s)package-lock\.json$/.test(l))) await git(['checkout', '--', 'package-lock.json']);
-        await step('Bajar los cambios', 'git', ['pull', '--ff-only'], 3 * 60_000);
-        await step('Instalar dependencias', 'npm', ['install', '--no-audit', '--no-fund'], 15 * 60_000);
-        await step('Compilar la interfaz', 'npm', ['run', 'build'], 10 * 60_000);
+        await step(t('Pull the changes'), 'git', ['pull', '--ff-only'], 3 * 60_000);
+        await step(t('Install dependencies'), 'npm', ['install', '--no-audit', '--no-fund'], 15 * 60_000);
+        await step(t('Build the interface'), 'npm', ['run', 'build'], 10 * 60_000);
       }
-      if (process.env.PUENTE_DRY_RUN) say('En seco: aquí se reiniciaría Puente.');
+      if (process.env.PUENTE_DRY_RUN) say(t('Dry run: Puente would restart here.'));
       else restart({ port, shutdown });
     } catch (err) {
       job.error = err.message;

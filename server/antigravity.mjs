@@ -14,6 +14,7 @@ import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { db, save, uid, readTranscript, appendTranscript } from './store.mjs';
 import { filesNote } from './extras.mjs';
+import { t } from './i18n.mjs';
 import { geminiUsd } from './prices.mjs';
 import { recordUsage } from './usage.mjs';
 
@@ -28,10 +29,10 @@ export const AGY_DEFAULT_MODE = 'default';
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 const oneLine = (s, n = 90) => {
-  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
-  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+  const flat = String(s ?? '').replace(/\s+/g, ' ').trim();
+  return flat.length > n ? flat.slice(0, n - 1) + '…' : flat;
 };
-const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… ${s.length - n} caracteres más` : s);
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}\n${t('… {n} more characters', { n: s.length - n })}` : s);
 
 // ---- finding Antigravity ----------------------------------------------------------
 
@@ -146,7 +147,7 @@ class Acp {
       onExit(why);
     };
     this.child.on('error', (err) => gone(err.message));
-    this.child.on('exit', (code) => gone(oneLine(this.stderr.split('\n').filter(Boolean).pop() || `Antigravity se cerró (código ${code})`, 240)));
+    this.child.on('exit', (code) => gone(oneLine(this.stderr.split('\n').filter(Boolean).pop() || t('Antigravity closed (code {code})', { code }), 240)));
   }
 
   write(m) {
@@ -154,7 +155,7 @@ class Acp {
   }
 
   call(method, params) {
-    if (this.dead) return Promise.reject(new Error('Antigravity no está corriendo'));
+    if (this.dead) return Promise.reject(new Error(t('Antigravity is not running')));
     return new Promise((resolve, reject) => {
       const id = ++this.next;
       this.waiting.set(id, { resolve, reject });
@@ -191,7 +192,7 @@ function asTool(u) {
   if (u.kind === 'delete') return { name: 'Delete', input: { file_path: file } };
   if (u.kind === 'search') return { name: 'Grep', input: { pattern: String(args.Query || args.Pattern || u.title || '') } };
   if (u.kind === 'fetch') return { name: 'WebFetch', input: { url: String(args.Url || args.URL || u.title || '') } };
-  return { name: String(u.name || u.title || 'herramienta'), input: args && typeof args === 'object' ? args : {} };
+  return { name: String(u.name || u.title || t('tool')), input: args && typeof args === 'object' ? args : {} };
 }
 
 // ---- one agent --------------------------------------------------------------------
@@ -273,7 +274,7 @@ export class AntigravityRuntime {
     this.addItem({ kind: 'user', text, ...(images.length ? { images: images.map((i) => i.name) } : {}), ...(files.length ? { files: files.map(({ name, label, size }) => ({ name, label, size })) } : {}), ...(via ? { via } : {}) });
     if (!a.titled) {
       // A placeholder from the first message, until Antigravity names the conversation itself.
-      a.title = oneLine(text || files[0]?.label || 'Imagen adjunta', 52);
+      a.title = oneLine(text || files[0]?.label || t('Attached image'), 52);
       a.titled = true;
     }
     a.error = null;
@@ -290,9 +291,10 @@ export class AntigravityRuntime {
     if (this.acp && !this.acp.dead) return this.acp;
     const a = this.agent;
     const bin = agyBin();
-    if (!bin) throw new Error('Antigravity CLI no está instalado en esta máquina. Instálalo desde antigravity.google e inicia sesión corriendo: agy');
+    // Marked as Puente's own words: they mention signing in, and must not be read below as a sign that the login is missing.
+    if (!bin) throw Object.assign(new Error(t('Antigravity CLI is not installed on this machine. Install it from antigravity.google and sign in by running: agy')), { ours: true });
     const cwd = this.cwd();
-    if (!cwd) throw new Error('El proyecto de este agente ya no existe');
+    if (!cwd) throw new Error(t("This agent's project no longer exists"));
     const acp = new Acp(bin, cwd, {
       onUpdate: (u) => this.acp === acp && this.onUpdate(u),
       onRequest: (method, params) => {
@@ -323,7 +325,7 @@ export class AntigravityRuntime {
         .catch((err) => {
           if (acp.dead) throw err;
           // The conversation is no longer where Antigravity keeps them. What was said stays here; it starts over there.
-          this.note('Antigravity ya no tiene guardada esta conversación, así que no recuerda lo anterior. Sigue en una nueva.');
+          this.note(t('Antigravity no longer has this conversation saved, so it does not remember what came before. It continues in a new one.'));
           return null;
         });
     }
@@ -352,7 +354,15 @@ export class AntigravityRuntime {
         const r = await acp.call('session/set_config_option', { sessionId: a.sessionId, configId: id, value: want[id] });
         for (const o of r?.configOptions || []) this.applied[o.id] = o.currentValue;
       } catch (err) {
-        this.note(`Antigravity no aceptó ${id === 'model' ? 'el modelo' : id === 'mode' ? 'el modo' : 'el nivel de razonamiento'} «${want[id]}»: ${oneLine(err.message, 160)}. Sigue con el que tenía.`, 'error');
+        const said = { value: want[id], error: oneLine(err.message, 160) };
+        this.note(
+          id === 'model'
+            ? t('Antigravity did not accept the model "{value}": {error}. It keeps the one it had.', said)
+            : id === 'mode'
+              ? t('Antigravity did not accept the mode "{value}": {error}. It keeps the one it had.', said)
+              : t('Antigravity did not accept the reasoning level "{value}": {error}. It keeps the one it had.', said),
+          'error',
+        );
         this.applied[id] = want[id]; // said once, not before every turn
       }
     }
@@ -370,7 +380,7 @@ export class AntigravityRuntime {
     this.lastUsage = null;
     this.lastUsd = 0;
     this.plan = null;
-    this.turn = { prompt: oneLine(next.text || next.files?.[0]?.label || 'Imagen adjunta', 400), files: new Set(), commands: 0, startedAt: Date.now() };
+    this.turn = { prompt: oneLine(next.text || next.files?.[0]?.label || t('Attached image'), 400), files: new Set(), commands: 0, startedAt: Date.now() };
     this.changed();
 
     let outcome = 'ok';
@@ -395,15 +405,16 @@ export class AntigravityRuntime {
         recordUsage(a, { plan: 'google', model: a.model || 'default', input: fresh, cached: hit, output: Math.max(u.outputTokens || 0, (u.totalTokens || 0) - fresh - hit), usd: this.lastUsd });
       }
       if (r?.stopReason === 'cancelled') outcome = 'interrupted';
-      else if (r?.stopReason === 'refusal') this.note('Antigravity se negó a seguir con este turno', 'error');
-      else if (r?.stopReason === 'max_tokens' || r?.stopReason === 'max_turn_requests') this.note('Antigravity cortó el turno por su propio límite. Dile que continúe si hace falta.');
+      else if (r?.stopReason === 'refusal') this.note(t('Antigravity refused to go on with this turn'), 'error');
+      else if (r?.stopReason === 'max_tokens' || r?.stopReason === 'max_turn_requests') this.note(t('Antigravity cut the turn short at its own limit. Tell it to continue if needed.'));
     } catch (err) {
       if (this.interrupting) {
         outcome = 'interrupted';
       } else {
         outcome = 'error';
         a.error = oneLine(err?.message || String(err), 240);
-        this.note(/auth|log ?in|sign ?in|credential|unauthenticated|401/i.test(a.error) ? `Antigravity no tiene sesión en esta máquina. Inicia sesión corriendo en una terminal: agy (${a.error})` : `Antigravity terminó con un error: ${a.error}`, 'error');
+        const noLogin = !err?.ours && /auth|log ?in|sign ?in|credential|unauthenticated|401/i.test(a.error);
+        this.note(noLogin ? t('Antigravity is not signed in on this machine. Sign in by running in a terminal: agy ({error})', { error: a.error }) : t('Antigravity ended with an error: {error}', { error: a.error }), 'error');
       }
     }
     this.finishTurn(outcome);
@@ -411,19 +422,19 @@ export class AntigravityRuntime {
 
   finishTurn(outcome) {
     const a = this.agent;
-    const t = this.turn;
+    const turn = this.turn;
     this.turn = null;
     this.closeOpen();
     for (const p of this.pending.values()) p.respond({ outcome: { outcome: 'cancelled' } });
     this.pending.clear();
     for (const item of this.loadItems()) {
-      if (item.kind === 'tool' && item.status === 'running') this.updateItem(item, { status: 'denied', result: outcome === 'interrupted' ? 'Interrumpido' : 'No terminó' });
+      if (item.kind === 'tool' && item.status === 'running') this.updateItem(item, { status: 'denied', result: outcome === 'interrupted' ? t('Interrupted') : t('Did not finish') });
     }
     this.byCall.clear();
     this.held.clear();
     this.cleared.clear();
     if (outcome === 'interrupted') {
-      this.note(this.declined ? 'Detenido porque rechazaste la acción' : 'Interrumpido');
+      this.note(this.declined ? t('Stopped because you denied the action') : t('Interrupted'));
       // What was waiting behind the turn was meant for the work that just got cancelled.
       this.queue = [];
     } else {
@@ -437,7 +448,7 @@ export class AntigravityRuntime {
     this.activity = '';
     this.lastActive = Date.now();
     a.turns = (a.turns || 0) + 1;
-    if (t) {
+    if (turn) {
       const lastAnswer = [...this.loadItems()].reverse().find((i) => i.kind === 'assistant')?.text || '';
       a.summary = outcome === 'ok' ? oneLine(lastAnswer, 160) : '';
       this.hub.logTurn(this, {
@@ -446,15 +457,15 @@ export class AntigravityRuntime {
         agentTitle: a.title,
         sessionId: a.sessionId,
         branch: a.worktree?.branch || '',
-        prompt: t.prompt,
+        prompt: turn.prompt,
         summary: a.summary,
         outcome,
-        files: [...t.files],
-        commands: t.commands,
+        files: [...turn.files],
+        commands: turn.commands,
         commits: [],
-        committed: !!t.committed,
+        committed: !!turn.committed,
         cwd: this.cwd(),
-        durationMs: Date.now() - t.startedAt,
+        durationMs: Date.now() - turn.startedAt,
         costUsd: 0,
       });
     }
@@ -602,7 +613,7 @@ export class AntigravityRuntime {
         console.error(`[${this.agent.id}] edit guard failed`, err);
       }
       if (why) {
-        this.note(`Puente no dejó a Antigravity cambiar ${path.basename(input.file_path)}: otro agente lo tiene.`);
+        this.note(t('Puente did not let Antigravity change {file}: another agent holds it.', { file: path.basename(input.file_path) }));
         return Promise.resolve(answer(pick('reject_once', 'reject_always')));
       }
       this.cleared.add(call.toolCallId);
@@ -642,7 +653,7 @@ export class AntigravityRuntime {
   interrupt() {
     if (!this.running || this.interrupting) return;
     this.interrupting = true;
-    this.activity = 'Interrumpiendo';
+    this.activity = t('Interrupting');
     for (const p of [...this.pending.values()]) p.respond({ outcome: { outcome: 'cancelled' } });
     this.hub.agentChanged(this);
     if (this.acp && !this.acp.dead && this.agent.sessionId) this.acp.notify('session/cancel', { sessionId: this.agent.sessionId });

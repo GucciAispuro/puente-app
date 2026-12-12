@@ -13,11 +13,12 @@ import { Bar, Check, Collapse, Field, Row, Stage, Stream, Text, Window, type Act
 import { BotAvatar } from './BotAvatar';
 import { ContextMeter } from './ui';
 import { useStore, type Status } from './store';
+import { t } from './i18n';
 import './demo.css';
 
 const DEMO_BOT = { type: 'ghost', color: '#e8743b', hat: 'beanie', accessoryColor: '#27406b' } as const;
-const Q = 'Arregla el test que falla en el checkout';
-const A = 'El descuento se aplicaba después del impuesto. Corregí el orden en cart.js y los 14 tests pasan.';
+const Q = t('Fix the failing test in checkout');
+const A = t('The discount was applied after tax. I fixed the order in cart.js and all 14 tests pass.');
 const WORDS = A.split(' ').length;
 const STEPS = [
   { icon: FileText, name: 'Read', target: 'src/cart.js' },
@@ -62,7 +63,7 @@ export default function Demo() {
   return (
     <Stage width={640} height={440} compact={{ below: 560, width: 358, height: 500 }} initial={initial} poster={poster} script={script} play="once" theme={theme} accent="#d97757" className="pd">
       {(s) => (
-        <Window title="tienda-api" className="pd-win">
+        <Window title={t('shop-api')} className="pd-win">
           <div className="pd-body">
             <div className="pd-head">
               <BotAvatar avatar={DEMO_BOT} status={s.bot} size={32} />
@@ -109,7 +110,7 @@ export default function Demo() {
                 </div>
               </Collapse>
             </div>
-            <Field className="pd-composer" value={s.draft} placeholder="Instrucción para el agente" focused={!s.sent} />
+            <Field className="pd-composer" value={s.draft} placeholder={t('Instruction for the agent')} focused={!s.sent} />
           </div>
         </Window>
       )}

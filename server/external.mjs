@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { HOME, uid } from './store.mjs';
+import { t, tk } from './i18n.mjs';
 
 const WIN = process.platform === 'win32';
 const MAC = process.platform === 'darwin';
@@ -40,7 +41,7 @@ function readJson(file, fallback) {
 /** Open a link with the system's handler, without a shell in between. */
 async function openUrl(url) {
   if (DRY) {
-    console.log('[external] en seco:', url);
+    console.log('[external] dry run:', url);
     return true;
   }
   const r = WIN ? await run('rundll32.exe', ['url.dll,FileProtocolHandler', url]) : await run(MAC ? 'open' : 'xdg-open', [url]);
@@ -152,25 +153,25 @@ export async function hermesStatus() {
 }
 
 export async function hermesGateway(action) {
-  if (!['start', 'stop', 'restart'].includes(action)) return { error: 'Acción desconocida' };
+  if (!['start', 'stop', 'restart'].includes(action)) return { error: t('Unknown action') };
   const bin = await hermesBin();
-  if (!bin) return { error: 'Hermes no está instalado en esta máquina' };
+  if (!bin) return { error: t('Hermes is not installed on this machine') };
   const r = await run(bin, ['gateway', action], 120_000);
   // Whoever restarts it has usually just fixed it; if not, the next message says so again.
   if (r.ok && action !== 'stop') setTrouble('');
   hermesSeen.at = 0;
   gatewaySeen.at = 0;
   const output = plain(r.stdout + r.stderr).trim();
-  return r.ok ? { output } : { error: output.split('\n').filter(Boolean).slice(-3).join(' ') || `hermes gateway ${action} falló` };
+  return r.ok ? { output } : { error: output.split('\n').filter(Boolean).slice(-3).join(' ') || t('hermes gateway {action} failed', { action }) };
 }
 
 export async function hermesLogs(lines = 200) {
   const bin = await hermesBin();
-  if (!bin) return { error: 'Hermes no está instalado en esta máquina' };
+  if (!bin) return { error: t('Hermes is not installed on this machine') };
   const n = Math.max(10, Math.min(2000, Number(lines) || 200));
   const r = await run(bin, ['logs', '-n', String(n), 'gateway'], 30_000);
   const text = plain(r.stdout || r.stderr).trim();
-  return r.ok ? { text } : { error: text.split('\n').slice(-2).join(' ') || 'No se pudieron leer los registros' };
+  return r.ok ? { text } : { error: text.split('\n').slice(-2).join(' ') || t('Could not read the logs') };
 }
 
 // A gateway that is up can still be unable to answer. Hermes only says why in its
@@ -179,7 +180,7 @@ export async function hermesLogs(lines = 200) {
 
 const TROUBLE = path.join(DIR, 'hermes-trouble.json');
 const NO_MODEL = /No LLM provider configured|no inference provider configured|ProviderNotConfiguredError/i;
-const NO_MODEL_TEXT = 'Hermes no tiene un modelo configurado, así que no puede contestar. En una terminal de esta máquina corre «hermes model», elige un proveedor e inicia sesión o pega su llave, y vuelve a escribirle. En «Estado» están los pasos.';
+const NO_MODEL_TEXT = tk('Hermes has no model configured, so it cannot answer. In a terminal on this machine run "hermes model", choose a provider and sign in or paste its key, then write to it again. The steps are in "Status".');
 let troubleNow;
 
 /** '' or 'no-model'. */
@@ -265,20 +266,20 @@ export async function hermesSay(text, images, res) {
     res.writeHead(code, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error }));
   };
-  if (!text && !images.length) return fail(400, 'Escribe un mensaje');
-  if (hermesBusy) return fail(409, 'Hermes todavía está contestando el mensaje anterior');
+  if (!text && !images.length) return fail(400, t('Write a message'));
+  if (hermesBusy) return fail(409, t('Hermes is still answering the previous message'));
   const bin = await hermesBin();
-  if (!bin) return fail(400, 'Hermes no está instalado en esta máquina');
+  if (!bin) return fail(400, t('Hermes is not installed on this machine'));
   const api = hermesApi();
   const viaApi = api.enabled && (await hermesHealthy(api));
-  if (images.length && !viaApi) return fail(400, 'Para mandarle imágenes a Hermes hace falta su servidor API activo. En «Estado» dice cómo activarlo.');
+  if (images.length && !viaApi) return fail(400, t('Sending images to Hermes needs its API server running. "Status" says how to turn it on.'));
   hermesBusy = true;
   hermesSeen.at = 0;
   let answer = '';
   // Hermes answers 200 before it starts working, so a failure only shows up inside the stream.
   let failure = '';
   try {
-    const history = hermesChat().messages.slice(-40).filter((m) => m.role !== 'error').map((m) => ({ role: m.role, content: m.images?.length ? `${m.text}\n[${m.images.length === 1 ? 'Imagen adjunta' : `${m.images.length} imágenes adjuntas`} en este mensaje]`.trim() : m.text }));
+    const history = hermesChat().messages.slice(-40).filter((m) => m.role !== 'error').map((m) => ({ role: m.role, content: m.images?.length ? `${m.text}\n[${m.images.length === 1 ? t('Image attached to this message') : t('{n} images attached to this message', { n: m.images.length })}]`.trim() : m.text }));
     await remember('user', text, images.map((i) => i.name));
     // Only this message carries its images; earlier ones stay in Hermes' own session.
     const content = images.length ? [...(text ? [{ type: 'text', text }] : []), ...images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mediaType};base64,${i.data}` } }))] : text;
@@ -290,8 +291,13 @@ export async function hermesSay(text, images, res) {
         signal: AbortSignal.timeout(30 * 60_000),
       });
       if (!upstream.ok || !upstream.body) {
-        const detail = images.length ? await upstream.text().then((t) => JSON.parse(t)?.error?.message || '', () => '') : '';
-        const why = upstream.status === 401 || upstream.status === 403 ? 'Hermes rechazó la llave de su servidor API (API_SERVER_KEY)' : `El servidor API de Hermes respondió ${upstream.status}${detail ? `: ${detail}` : ''}`;
+        const detail = images.length ? await upstream.text().then((raw) => JSON.parse(raw)?.error?.message || '', () => '') : '';
+        const why =
+          upstream.status === 401 || upstream.status === 403
+            ? t('Hermes rejected the key of its API server (API_SERVER_KEY)')
+            : detail
+              ? t('The Hermes API server answered {status}: {detail}', { status: upstream.status, detail })
+              : t('The Hermes API server answered {status}', { status: upstream.status });
         await remember('error', why);
         return fail(502, why);
       }
@@ -316,7 +322,7 @@ export async function hermesSay(text, images, res) {
             }
             const said = event.error?.message || event.hermes?.error;
             if (said) failure = String(said).slice(0, 600);
-            else if (choice?.finish_reason === 'error' && !failure) failure = 'no dijo por qué';
+            else if (choice?.finish_reason === 'error' && !failure) failure = t('it did not say why');
           } catch {
             // an event that is not a text chunk, such as tool progress
           }
@@ -330,7 +336,7 @@ export async function hermesSay(text, images, res) {
         answer = '';
         failure = 'No LLM provider configured';
       } else {
-        if (!answer) answer = r.ok ? '' : plain(r.stderr).trim().split('\n').slice(-3).join('\n') || 'Hermes no devolvió texto';
+        if (!answer) answer = r.ok ? '' : plain(r.stderr).trim().split('\n').slice(-3).join('\n') || t('Hermes returned no text');
         res.write(answer);
       }
     }
@@ -339,15 +345,27 @@ export async function hermesSay(text, images, res) {
       // What reaches the chat is "something went wrong"; the reason is in the gateway's log.
       const why = NO_MODEL.test(failure) ? { code: 'no-model' } : await whyItFailed(bin).catch(() => ({}));
       setTrouble(why.code || '');
-      if (why.code === 'no-model') await remember('error', NO_MODEL_TEXT);
-      else if (failure) await remember('error', `Hermes no pudo contestar: ${why.line ? `su registro dice «${why.line}»` : failure}. En «Registros» está el detalle.`);
-      else await remember('error', `Hermes terminó sin escribir nada${why.line ? `; su registro dice «${why.line}»` : ''}. En «Registros» está lo que hizo con el mensaje.`);
+      if (why.code === 'no-model') await remember('error', t(NO_MODEL_TEXT));
+      else if (failure)
+        await remember(
+          'error',
+          why.line
+            ? t('Hermes could not answer: its log says "{line}". The details are in "Logs".', { line: why.line })
+            : t('Hermes could not answer: {reason}. The details are in "Logs".', { reason: failure }),
+        );
+      else
+        await remember(
+          'error',
+          why.line
+            ? t('Hermes finished without writing anything; its log says "{line}". "Logs" shows what it did with the message.', { line: why.line })
+            : t('Hermes finished without writing anything. "Logs" shows what it did with the message.'),
+        );
     } else {
       setTrouble('');
     }
     res.end();
   } catch (err) {
-    const why = `Se cortó la respuesta de Hermes: ${err?.cause?.code || err?.message || err}`;
+    const why = t('The answer from Hermes was cut off: {reason}', { reason: err?.cause?.code || err?.message || err });
     if (answer) await remember('assistant', answer).catch(() => {});
     await remember('error', why).catch(() => {});
     if (res.headersSent) res.end();
@@ -381,7 +399,7 @@ export async function grokStatus() {
 
 export function grokConfig({ botId }) {
   const id = String(botId || '').trim().slice(0, 120);
-  if (id && !/^[A-Za-z0-9_-]+$/.test(id)) return 'Ese no parece un ID de Bot';
+  if (id && !/^[A-Za-z0-9_-]+$/.test(id)) return t('That does not look like a Bot ID');
   fs.writeFileSync(GROK, JSON.stringify({ botId: id }));
   grokSeen.at = 0;
   return '';
@@ -393,8 +411,8 @@ export function grokConfig({ botId }) {
  */
 export async function grokOpen(text = '') {
   text = String(text).trim();
-  if (text.length > 1000) return 'El enlace de Grok Bot admite hasta 1,000 caracteres';
-  if (!(await grokInstalled())) return 'Grok Bot no está instalado en esta máquina';
+  if (text.length > 1000) return t('The Grok Bot link takes up to 1,000 characters');
+  if (!(await grokInstalled())) return t('Grok Bot is not installed on this machine');
   const params = new URLSearchParams();
   const botId = readJson(GROK, {}).botId;
   if (botId) params.set('id', botId);
@@ -402,5 +420,5 @@ export async function grokOpen(text = '') {
   // URLSearchParams writes a space as "+"; the app's documentation asks for %20.
   const query = params.toString().replace(/\+/g, '%20');
   grokSeen.at = 0;
-  return (await openUrl(`grokbot://app/v1/prompt${query ? `?${query}` : ''}`)) ? '' : 'No se pudo abrir Grok Bot';
+  return (await openUrl(`grokbot://app/v1/prompt${query ? `?${query}` : ''}`)) ? '' : t('Could not open Grok Bot');
 }

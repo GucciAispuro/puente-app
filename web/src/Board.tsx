@@ -6,6 +6,7 @@ import { BotAvatar } from './BotAvatar';
 import { Dialog, Orb, askConfirm, orbFor } from './ui';
 import { STATUS_LABEL, fmtAgo } from './format';
 import { cmd, selectAgent, set, useStore, type Agent, type ChannelClaim, type ChannelPost, type Project } from './store';
+import { t, tc, tx } from './i18n';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
 const SMALL = { size: 14, strokeWidth: 1.5 } as const;
@@ -41,24 +42,24 @@ function named(text: string, agents: Agent[], author: string | null) {
 function doing(activity: string) {
   const [tool = '', ...rest] = activity.split(' ');
   const file = rest.join(' ').split(/[\\/]/).pop() || '';
-  if (tool === 'mcp__puente__claim') return 'Tomando trabajo';
-  if (tool === 'mcp__puente__release') return 'Liberando';
-  if (tool === 'mcp__puente__channel_post') return 'Escribiendo en el canal';
-  if (tool === 'mcp__puente__channel_read') return 'Leyendo el canal';
-  if (tool === 'mcp__puente__codex') return 'Pasándole trabajo a Codex';
-  if (tool === 'mcp__puente__spawn_agent') return 'Lanzando otro agente';
-  if (tool === 'mcp__puente__agents_wait') return 'Esperando a sus agentes';
-  if (tool === 'mcp__puente__agent_message') return 'Escribiéndole a su agente';
-  if (tool === 'mcp__puente__set_title') return 'Nombrando la conversación';
-  if (tool === 'mcp__puente__claude' || tool === 'claude') return 'Consultando a Claude';
-  if (tool === 'ToolSearch') return 'Buscando herramientas';
-  if (['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(tool)) return file ? `Editando ${file}` : 'Editando';
-  if (tool === 'Read') return file ? `Leyendo ${file}` : 'Leyendo';
-  if (tool === 'Grep' || tool === 'Glob') return 'Buscando en el proyecto';
-  if (tool === 'Bash') return 'Ejecutando un comando';
-  if (tool === 'WebSearch' || tool === 'WebFetch') return 'Consultando la web';
-  if (tool === 'Agent' || tool === 'Task') return 'Con un subagente';
-  if (tool.startsWith('mcp__')) return 'Usando una herramienta';
+  if (tool === 'mcp__puente__claim') return t('Claiming work');
+  if (tool === 'mcp__puente__release') return t('Releasing');
+  if (tool === 'mcp__puente__channel_post') return t('Writing on the channel');
+  if (tool === 'mcp__puente__channel_read') return t('Reading the channel');
+  if (tool === 'mcp__puente__codex') return t('Handing work to Codex');
+  if (tool === 'mcp__puente__spawn_agent') return t('Launching another agent');
+  if (tool === 'mcp__puente__agents_wait') return t('Waiting for its agents');
+  if (tool === 'mcp__puente__agent_message') return t('Writing to its agent');
+  if (tool === 'mcp__puente__set_title') return t('Naming the conversation');
+  if (tool === 'mcp__puente__claude' || tool === 'claude') return t('Consulting Claude');
+  if (tool === 'ToolSearch') return t('Looking for tools');
+  if (['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(tool)) return file ? t('Editing {file}', { file }) : t('Editing');
+  if (tool === 'Read') return file ? t('Reading {file}', { file }) : t('Reading');
+  if (tool === 'Grep' || tool === 'Glob') return t('Searching the project');
+  if (tool === 'Bash') return t('Running a command');
+  if (tool === 'WebSearch' || tool === 'WebFetch') return t('Checking the web');
+  if (tool === 'Agent' || tool === 'Task') return t('With a subagent');
+  if (tool.startsWith('mcp__')) return t('Using a tool');
   return activity;
 }
 
@@ -81,8 +82,8 @@ export function Board({ project }: { project: Project }) {
 
   // Arcs fade with age, so the picture has to be redrawn as time passes.
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 15_000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
   }, []);
   useEffect(() => {
     setNow(Date.now());
@@ -144,7 +145,7 @@ export function Board({ project }: { project: Project }) {
   };
 
   const lastBy = (id: string) => [...recent].reverse().find((p) => (p.kind === 'collision' ? p.byId : p.agentId) === id);
-  const title = (id: string | null | undefined, fallback?: string) => all.find((a) => a.id === id)?.title || fallback || 'Un agente';
+  const title = (id: string | null | undefined, fallback?: string) => all.find((a) => a.id === id)?.title || fallback || t('An agent');
   const send = () => {
     const body = text.trim();
     if (!body) return;
@@ -152,21 +153,27 @@ export function Board({ project }: { project: Project }) {
     setText('');
   };
   const free = async (k: ChannelClaim) => {
-    const ok = await askConfirm({ title: 'Liberar lo que tiene este agente', body: `«${k.what}» deja de estar apartado y otro agente podrá tomarlo. El agente que lo tenía se entera al empezar su siguiente turno.`, confirm: 'Liberar' });
+    const ok = await askConfirm({ title: t('Release what this agent holds'), body: t('"{what}" is no longer set aside and another agent will be able to claim it. The agent that held it finds out when its next turn starts.', { what: k.what }), confirm: t('Release') });
     if (ok) cmd('channelRelease', { projectId: project.id, agentId: k.agentId });
   };
 
   const working = all.filter((a) => a.running).length;
-  const summary = [`${all.length} ${all.length === 1 ? 'agente' : 'agentes'}`, working ? `${working} trabajando` : null, claims.length ? `${claims.length} ${claims.length === 1 ? 'cosa tomada' : 'cosas tomadas'}` : 'nada tomado'].filter(Boolean).join(' · ');
+  const summary = [
+    all.length === 1 ? t('{n} agent', { n: all.length }) : t('{n} agents', { n: all.length }),
+    working ? t('{n} working', { n: working }) : null,
+    claims.length === 0 ? t('nothing claimed') : claims.length === 1 ? t('{n} thing claimed', { n: claims.length }) : t('{n} things claimed', { n: claims.length }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <section className="board">
       <header className="page-head">
-        <button className="icon-btn nav-toggle" aria-label="Abrir navegación" onClick={() => set({ navOpen: true })}>
+        <button className="icon-btn nav-toggle" aria-label={t('Open navigation')} onClick={() => set({ navOpen: true })}>
           <MenuIcon {...ICON} />
         </button>
         <div>
-          <h1>Tablero de {project.name}</h1>
+          <h1>{t('Board for {name}', { name: project.name })}</h1>
           <p>{summary}</p>
         </div>
       </header>
@@ -191,8 +198,8 @@ export function Board({ project }: { project: Project }) {
               <span className="you-face">
                 <User size={24} strokeWidth={1.5} />
               </span>
-              <span className="seat-name">Tú</span>
-              <span className="seat-state">Lo que escribas abajo lo ven todos</span>
+              <span className="seat-name">{t('You')}</span>
+              <span className="seat-state">{t('Everyone sees what you write below')}</span>
             </div>
             {seated.map((a) => {
               const claim = claims.find((k) => k.agentId === a.id);
@@ -202,7 +209,7 @@ export function Board({ project }: { project: Project }) {
               const said = [...recent].reverse().find((p) => p.kind === 'post' && p.agentId === a.id && now - p.ts < 2 * MINUTE);
               return (
                 <div key={a.id} data-seat={a.id} className={`seat ${a.running ? 'seat-on' : ''}`} style={{ '--tint': a.avatar.color, width: size.seat } as CSSProperties}>
-                  <button className="seat-face" onClick={() => selectAgent(a.id)} title="Abrir este agente">
+                  <button className="seat-face" onClick={() => selectAgent(a.id)} title={t('Open this agent')}>
                     {spoke && <span key={last.id} className="seat-ring" />}
                     <BotAvatar avatar={a.avatar} status={a.status} size={size === NARROW ? 44 : 56} />
                   </button>
@@ -223,15 +230,15 @@ export function Board({ project }: { project: Project }) {
                     </span>
                   )}
                   {claim && narrow ? (
-                    <button className="seat-pill" onClick={() => setDetail(a.id)} aria-label={`Ver lo que tiene ${a.title}`}>
+                    <button className="seat-pill" onClick={() => setDetail(a.id)} aria-label={t('See what {name} holds', { name: a.title })}>
                       <Lock size={12} strokeWidth={1.5} />
                       <span>{claim.what}</span>
                     </button>
                   ) : claim ? (
                     <div className="seat-claim">
-                      <span className="seat-claim-label" title={`Lo tomó ${fmtAgo(claim.ts)}`}>
+                      <span className="seat-claim-label" title={t('Claimed {ago}', { ago: fmtAgo(claim.ts) })}>
                         <Lock size={12} strokeWidth={1.5} />
-                        Tiene
+                        {t('Holds')}
                       </span>
                       <span className="seat-what">{claim.what}</span>
                       {claim.paths.length > 0 ? (
@@ -243,22 +250,22 @@ export function Board({ project }: { project: Project }) {
                           ))}
                         </span>
                       ) : (
-                        <span className="seat-none">Sin rutas: no bloquea archivos</span>
+                        <span className="seat-none">{t('No paths: it does not lock any files')}</span>
                       )}
                       <button className="seat-free" onClick={() => free(claim)}>
-                        Liberar
+                        {t('Release')}
                       </button>
                     </div>
                   ) : (
-                    <span className="seat-none">{narrow ? 'Libre' : 'Nada tomado'}</span>
+                    <span className="seat-none">{narrow ? tc('seat', 'Free') : t('Nothing claimed')}</span>
                   )}
                 </div>
               );
             })}
             {canFold && (
-              <button className="seat seat-more" style={{ width: size.you }} onClick={() => setShowAll((v) => !v)} title={showAll ? 'Ver solo los que están en juego' : 'Ver también a los agentes quietos'}>
+              <button className="seat seat-more" style={{ width: size.you }} onClick={() => setShowAll((v) => !v)} title={showAll ? t('Show only the ones in play') : t('Show the idle agents too')}>
                 <span className="you-face mono">{showAll ? '−' : `+${folded}`}</span>
-                <span className="seat-name">{showAll ? 'Menos' : folded === 1 ? 'quieto' : 'quietos'}</span>
+                <span className="seat-name">{showAll ? t('Fewer') : folded === 1 ? tc('one agent', 'idle') : tc('several agents', 'idle')}</span>
               </button>
             )}
           </div>
@@ -270,11 +277,11 @@ export function Board({ project }: { project: Project }) {
           {posts.length === 0 && (
             <div className="feed-empty">
               <p>
-                Aquí aparece lo que los agentes de este proyecto se avisan: qué toma cada uno, qué libera, cuándo Puente detiene a uno para que no pise a otro, y las notas que se dejan. {all.length < 2 ? 'Con un solo agente no hay con quién coordinarse.' : 'Todavía no han escrito nada.'}
+                {t('This is where the agents of this project keep each other posted: what each one claims, what it releases, when Puente stops one so it does not step on another, and the notes they leave.')} {all.length < 2 ? t('With a single agent there is nobody to coordinate with.') : t('They have not written anything yet.')}
               </p>
               {all.length < 2 && (
                 <button className="btn" onClick={() => cmd('createAgent', { projectId: project.id })}>
-                  Abrir otro agente aquí
+                  {t('Open another agent here')}
                 </button>
               )}
             </div>
@@ -290,13 +297,13 @@ export function Board({ project }: { project: Project }) {
             send();
           }}
         >
-          <input className="filter" value={text} onChange={(e) => setText(e.target.value)} placeholder="Aviso para todos los agentes de este proyecto" aria-label="Aviso para todos los agentes de este proyecto" />
-          <button className="btn btn-primary" disabled={!text.trim()} aria-label="Enviar el aviso">
+          <input className="filter" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Notice for all the agents of this project')} aria-label={t('Notice for all the agents of this project')} />
+          <button className="btn btn-primary" disabled={!text.trim()} aria-label={t('Send the notice')}>
             <ArrowUp className="send-icon" {...ICON} />
-            <span className="send-label">Enviar</span>
+            <span className="send-label">{t('Send')}</span>
           </button>
         </form>
-        <p className="menu-hint">Cada agente lo ve al empezar su siguiente turno. No despierta a los que están quietos.</p>
+        <p className="menu-hint">{t('Each agent sees it when its next turn starts. It does not wake the idle ones.')}</p>
       </div>
       {detail && <ClaimSheet claim={claims.find((k) => k.agentId === detail)} agent={all.find((a) => a.id === detail)} onClose={() => setDetail(null)} onFree={free} />}
     </section>
@@ -310,11 +317,11 @@ function ClaimSheet({ claim, agent, onClose, onFree }: { claim?: ChannelClaim; a
   }, [claim, onClose]);
   if (!claim) return null;
   return (
-    <Dialog title={`Lo que tiene ${agent?.title ?? claim.name ?? 'el agente'}`} onClose={onClose} width={420}>
+    <Dialog title={t('What {name} holds', { name: agent?.title ?? claim.name ?? t('the agent') })} onClose={onClose} width={420}>
       <div className="claim-sheet">
         <p className="claim-sheet-what">{claim.what}</p>
-        <p className="menu-hint">Lo tomó {fmtAgo(claim.ts)}. Mientras lo tenga, ningún otro agente puede editar estas rutas.</p>
-        {claim.paths.length > 0 ? <Chips paths={claim.paths} /> : <p className="menu-hint">No dio rutas, así que Puente no bloquea archivos por esta toma.</p>}
+        <p className="menu-hint">{t('Claimed {ago}. While the agent holds it, no other agent can edit these paths.', { ago: fmtAgo(claim.ts) })}</p>
+        {claim.paths.length > 0 ? <Chips paths={claim.paths} /> : <p className="menu-hint">{t('It gave no paths, so Puente does not lock any files for this claim.')}</p>}
         <div className="claim-sheet-actions">
           {agent && (
             <button
@@ -324,7 +331,7 @@ function ClaimSheet({ claim, agent, onClose, onFree }: { claim?: ChannelClaim; a
                 selectAgent(agent.id);
               }}
             >
-              Abrir agente
+              {t('Open agent')}
             </button>
           )}
           <button
@@ -334,7 +341,7 @@ function ClaimSheet({ claim, agent, onClose, onFree }: { claim?: ChannelClaim; a
               onFree(claim);
             }}
           >
-            Liberar
+            {t('Release')}
           </button>
         </div>
       </div>
@@ -365,7 +372,7 @@ function FeedRow({ post: p, agents, title }: { post: ChannelPost; agents: Agent[
         {!mine && <span className="say-face">{author ? <BotAvatar avatar={author.avatar} status="idle" size={28} live={false} /> : null}</span>}
         <div className="say-body">
           <span className="say-head">
-            <span className="say-who">{mine ? 'Tú' : title(p.agentId, p.name)}</span>
+            <span className="say-who">{mine ? t('You') : title(p.agentId, p.name)}</span>
             <span className="mono">{fmtAgo(p.ts)}</span>
           </span>
           <span className="bubble">{p.text}</span>
@@ -378,29 +385,23 @@ function FeedRow({ post: p, agents, title }: { post: ChannelPost; agents: Agent[
   let icon: ReactNode = <Lock {...SMALL} />;
   let body: ReactNode;
   let warn = false;
-  if (p.kind === 'claim') body = <>{who} tomó «{p.text}»</>;
+  if (p.kind === 'claim') body = tx('{who} claimed "{what}"', { who, what: p.text });
   else if (p.kind === 'release') {
     icon = <LockOpen {...SMALL} />;
-    body = p.by ? <>Liberaste lo que tenía {who}: «{p.text}»</> : <>{who} liberó «{p.text}»</>;
+    body = p.by ? tx('You released what {who} held: "{what}"', { who, what: p.text }) : tx('{who} released "{what}"', { who, what: p.text });
   } else if (p.kind === 'blocked') {
     icon = <ShieldAlert {...SMALL} />;
     warn = true;
     body =
-      p.why === 'refused' ? (
-        <>Puente no dejó que {who} tomara «{p.text}»: parte la tiene {holder}</>
-      ) : p.why === 'busy' ? (
-        <>Puente detuvo a {who}: quiso cambiar {p.text}, que {holder} está cambiando ahora</>
-      ) : (
-        <>Puente detuvo a {who}: quiso cambiar {p.text}, que tiene {holder}</>
-      );
+      p.why === 'refused'
+        ? tx('Puente did not let {who} claim "{what}": {holder} holds part of it', { who, what: p.text, holder })
+        : p.why === 'busy'
+          ? tx('Puente stopped {who}: it tried to change {path}, which {holder} is changing right now', { who, path: p.text, holder })
+          : tx('Puente stopped {who}: it tried to change {path}, which {holder} holds', { who, path: p.text, holder });
   } else {
     icon = <TriangleAlert {...SMALL} />;
     warn = true;
-    body = (
-      <>
-        <b>{title(p.byId, p.name)}</b> cambió {p.text}, que tiene {holder} para «{p.what}». No se pudo detener antes: conviene revisar ese archivo
-      </>
-    );
+    body = tx('{who} changed {path}, which {holder} holds for "{what}". It could not be stopped in time: that file is worth reviewing', { who: <b>{title(p.byId, p.name)}</b>, path: p.text, holder, what: p.what });
   }
   return (
     <div className={`event ${warn ? 'event-warn' : ''}`}>

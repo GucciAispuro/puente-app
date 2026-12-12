@@ -1,6 +1,7 @@
 // Client state: one store fed by the server's WebSocket.
 import { useSyncExternalStore } from 'react';
 import { beat } from './pulse';
+import { lang, t } from './i18n';
 
 export type Status = 'idle' | 'thinking' | 'working' | 'waiting' | 'blocked' | 'done';
 
@@ -192,6 +193,10 @@ export type State = {
   boardId: string | null;
   /** The agents on this machine that are not Claude Code. Null until the server has been asked. */
   external: External | null;
+  /** What plays when an agent finishes, in the desktop app: 'mac' (the notification's own sound), 'none', or a macOS sound. */
+  doneSound: string;
+  /** The AI Micro: on or off, and the project on each of its six keys (docs/micro.md). */
+  micro: { enabled: boolean; slots: (string | null)[] } | null;
   /** This device gets the server's pushes, also with Puente closed. */
   pushOn: boolean;
   /** The invitation to turn notifications on was dismissed on this device. */
@@ -236,6 +241,8 @@ let state: State = {
   section: ['office', 'usage', 'machine', 'hermes', 'grok'].includes(saved.section) ? saved.section : 'agents',
   boardId: null,
   external: null,
+  micro: null,
+  doneSound: typeof saved.doneSound === 'string' ? saved.doneSound : 'mac',
   pushOn: false,
   pushHintOff: saved.pushHintOff ?? false,
 };
@@ -244,8 +251,8 @@ const listeners = new Set<() => void>();
 
 export function set(patch: Partial<State>) {
   state = { ...state, ...patch };
-  const { workspaceId, agentId, collapsed, theme, notify, showAll, pushHintOff, section } = state;
-  localStorage.setItem('puente', JSON.stringify({ workspaceId, agentId, collapsed, theme, notify, showAll, pushHintOff, section }));
+  const { workspaceId, agentId, collapsed, theme, notify, showAll, pushHintOff, section, doneSound } = state;
+  localStorage.setItem('puente', JSON.stringify({ workspaceId, agentId, collapsed, theme, notify, showAll, pushHintOff, section, doneSound }));
   listeners.forEach((l) => l());
 }
 
@@ -270,17 +277,17 @@ let toastId = 0;
 export function toast(text: string) {
   const id = ++toastId;
   set({ toasts: [...state.toasts, { id, text }] });
-  setTimeout(() => set({ toasts: state.toasts.filter((t) => t.id !== id) }), 6000);
+  setTimeout(() => set({ toasts: state.toasts.filter((x) => x.id !== id) }), 6000);
 }
 
-export function cmd(t: string, payload: Record<string, unknown> = {}) {
-  if (ws?.readyState === 1) ws.send(JSON.stringify({ t, ...payload }));
-  else toast('Sin conexión con el servidor');
+export function cmd(type: string, payload: Record<string, unknown> = {}) {
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: type, ...payload }));
+  else toast(t('No connection to the server'));
 }
 
 /** Like cmd, but silent when offline: for streams such as keystrokes, where a warning per message would be noise. */
-export function say(t: string, payload: Record<string, unknown> = {}) {
-  if (ws?.readyState === 1) ws.send(JSON.stringify({ t, ...payload }));
+export function say(type: string, payload: Record<string, unknown> = {}) {
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: type, ...payload }));
 }
 
 // Terminal traffic goes straight to whoever is drawing the terminal, not through the store.
@@ -300,6 +307,7 @@ function applyMeta(m: any) {
   if (m.limits !== undefined) patch.limits = m.limits;
   if (m.host) patch.host = m.host;
   if (m.engines) patch.engines = m.engines;
+  if (m.micro !== undefined) patch.micro = m.micro;
   if (m.channels) patch.channels = m.channels;
   if (!m.workspaces.some((w: Workspace) => w.id === state.workspaceId)) patch.workspaceId = m.workspaces[0]?.id ?? null;
   if (state.agentId && !m.agents.some((a: Agent) => a.id === state.agentId && !a.archived)) patch.agentId = null;
@@ -374,11 +382,32 @@ function onMessage(m: any) {
     case 'attention':
       notifyAttention(m.agentId, m.kind);
       break;
+    case 'micro':
+      onMicro(m);
+      break;
     case 'error':
       toast(m.message);
       break;
     default:
       if (typeof m.t === 'string' && m.t.startsWith('term.')) termListeners.forEach((fn) => fn(m));
+  }
+}
+
+/** The AI Micro asks the desktop window to show something (server/micro). Only the desktop app follows it. */
+function onMicro(m: { do?: string; agentId?: string; projectId?: string; text?: string }) {
+  if (!isDesktopApp()) return;
+  if (m.do === 'select' && m.agentId) selectAgent(m.agentId);
+  else if (m.do === 'board' && m.projectId) openBoard(m.projectId);
+  else if (m.do === 'overview') {
+    set({ agentId: null, navOpen: false, section: 'agents', boardId: null, modal: null });
+    cmd('sub', { agentId: null });
+  } else if (m.do === 'changes' && m.agentId) openModal({ kind: 'changes', agentId: m.agentId });
+  else if (m.do === 'compose') document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')?.focus();
+  else if (m.do === 'toast' && m.text) toast(m.text);
+  else if (m.do === 'send') {
+    const button = document.querySelector<HTMLButtonElement>('button[data-composer-send]');
+    if (button && !button.disabled) button.click();
+    else toast(t('There is no message to send'));
   }
 }
 
@@ -388,6 +417,8 @@ export function connect() {
   ws.onopen = () => {
     retry = 0;
     set({ connected: true });
+    // What the server says (errors, notifications, notes to agents) follows this page's language.
+    ws?.send(JSON.stringify({ t: 'lang', lang }));
     sendPresence();
     refreshExternal();
   };
@@ -405,7 +436,7 @@ export function connect() {
 export async function api<T = any>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, body === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'El servidor no respondió');
+  if (!res.ok) throw new Error(data.error || t('The server did not respond'));
   return data;
 }
 
@@ -433,9 +464,9 @@ export const framed = window.parent !== window;
 
 /** What to say about a machine that is not this one. */
 export function hostHint(h: TailnetHost) {
-  if (h.self) return 'Esta máquina';
-  if (!h.online) return 'Apagada o sin conexión';
-  return h.url ? 'Usarla desde aquí' : 'Encendida, pero su Puente no responde';
+  if (h.self) return t('This machine');
+  if (!h.online) return t('Off or offline');
+  return h.url ? t('Use it from here') : t('On, but its Puente is not responding');
 }
 
 /**
@@ -444,7 +475,7 @@ export function hostHint(h: TailnetHost) {
  * keep reporting, and the other is shown over it until the person comes back.
  */
 export function visitHost(h: TailnetHost, agent?: string) {
-  if (!h.url) return toast(h.online ? `${h.name} está encendida, pero su Puente no responde. Ábrelo allá y activa el acceso desde tu tailnet` : `${h.name} está apagada o sin conexión`);
+  if (!h.url) return toast(h.online ? t('{name} is on, but its Puente is not responding. Open it there and turn on access from your tailnet', { name: h.name }) : t('{name} is off or offline', { name: h.name }));
   set({ visiting: agent ? { ...h, agent } : h, navOpen: false, modal: null });
 }
 
@@ -551,7 +582,15 @@ let pushEndpoint: string | null = null;
 let worker: ServiceWorkerRegistration | null = null;
 let started = false;
 
-const isDesktopApp = () => !!(globalThis as any).puenteDesktop;
+export const isDesktopApp = () => !!(globalThis as any).puenteDesktop;
+
+/** The sounds that come with macOS (/System/Library/Sounds), for when an agent finishes. */
+export const MAC_SOUNDS = ['Basso', 'Blow', 'Bottle', 'Frog', 'Funk', 'Glass', 'Hero', 'Morse', 'Ping', 'Pop', 'Purr', 'Sosumi', 'Submarine', 'Tink'];
+
+/** Play one of MAC_SOUNDS through the desktop app. Anything else is silence. */
+export function playSound(name: string) {
+  if (MAC_SOUNDS.includes(name)) (globalThis as any).puenteDesktop?.playSound?.(name);
+}
 const canPush = () => !isDesktopApp() && 'serviceWorker' in navigator && 'PushManager' in window;
 const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isInstalled = () => (navigator as any).standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -563,7 +602,7 @@ const toB64u = (buf: ArrayBuffer | null) => (buf ? btoa(String.fromCharCode(...n
 function sendPresence() {
   if (ws?.readyState !== 1) return;
   // What this device can do about notifications goes along, so a phone that never gets them can be diagnosed from the server.
-  const can = { support: pushSupport(), permission: typeof Notification === 'undefined' ? 'sin API' : Notification.permission, installed: isInstalled(), on: state.notify, push: !!pushEndpoint };
+  const can = { support: pushSupport(), permission: typeof Notification === 'undefined' ? t('no API') : Notification.permission, installed: isInstalled(), on: state.notify, push: !!pushEndpoint };
   ws.send(JSON.stringify({ t: 'presence', visible: !document.hidden, endpoint: pushEndpoint, can }));
 }
 
@@ -585,28 +624,28 @@ const within = <T,>(p: Promise<T>, ms: number, what: string) => Promise.race([p,
  * notification as proof. Returns '' when it worked, or what went wrong.
  */
 async function enablePush(welcome: boolean): Promise<string> {
-  if (!canPush()) return 'este navegador no recibe avisos con la página cerrada';
-  let step = 'registrar el service worker';
+  if (!canPush()) return t('this browser does not get notifications with the page closed');
+  let step = t('register the service worker');
   try {
     worker = await navigator.serviceWorker.register('/sw.js');
-    step = 'activar el service worker';
-    await within(navigator.serviceWorker.ready, 10_000, 'no respondió a tiempo');
-    step = 'pedir la llave al servidor';
+    step = t('activate the service worker');
+    await within(navigator.serviceWorker.ready, 10_000, t('it did not respond in time'));
+    step = t('ask the server for the key');
     const { key } = await api<{ key: string }>('/api/push/key');
-    step = 'suscribir el dispositivo';
+    step = t('subscribe the device');
     let sub = await worker.pushManager.getSubscription();
     // A subscription made with another server key cannot be reused.
     if (sub && toB64u(sub.options.applicationServerKey) !== key) {
       await sub.unsubscribe();
       sub = null;
     }
-    sub ??= await within(worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(key) }), 20_000, 'el servicio de avisos no respondió a tiempo');
-    step = 'guardar la suscripción en el servidor';
+    sub ??= await within(worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(key) }), 20_000, t('the notification service did not respond in time'));
+    step = t('save the subscription on the server');
     const saved = await api<{ sent?: number }>('/api/push/subscribe', { subscription: sub.toJSON(), welcome });
     pushEndpoint = sub.endpoint;
     set({ pushOn: true });
     sendPresence();
-    if (welcome && saved.sent === 0) return 'el servicio de avisos rechazó el envío de prueba';
+    if (welcome && saved.sent === 0) return t('the notification service rejected the test notification');
     return '';
   } catch (err: any) {
     const error = `${step}: ${err?.name && err.name !== 'Error' ? err.name + ' ' : ''}${err?.message || err}`;
@@ -651,10 +690,13 @@ function notifyAttention(agentId: string, kind: string) {
   const agent = state.agents.find((a) => a.id === agentId);
   if (!agent) return;
   const project = state.projects.find((p) => p.id === agent.projectId);
-  const what = kind === 'waiting' ? 'necesita tu respuesta' : kind === 'blocked' ? 'se detuvo con un error' : 'terminó';
-  const title = `${agent.title} ${what}`;
+  const name = agent.title;
+  const title = kind === 'waiting' ? t('{name} needs your answer', { name }) : kind === 'blocked' ? t('{name} stopped with an error', { name }) : t('{name} finished', { name });
   try {
-    const n = new Notification(title, { body: project?.name, tag: agentId });
+    // A sound chosen in Puente replaces the notification's own.
+    const own = kind === 'done' && isDesktopApp() && state.doneSound !== 'mac';
+    const n = new Notification(title, { body: project?.name, tag: agentId, silent: own });
+    if (own) playSound(state.doneSound);
     n.onclick = () => {
       window.focus();
       selectAgent(agentId);
@@ -669,19 +711,19 @@ function notifyAttention(agentId: string, kind: string) {
 export async function enableNotifications() {
   const report = (step: string, error: string) => api('/api/push/report', { step, error }).catch(() => {});
   if (typeof Notification === 'undefined') {
-    report('pedir permiso', pushSupport() === 'install' ? 'iPhone sin agregar a la pantalla de inicio' : 'el navegador no tiene notificaciones');
-    return toast(pushSupport() === 'install' ? 'En iPhone, primero agrega Puente a la pantalla de inicio (Compartir → Agregar a inicio) y activa los avisos desde ahí' : 'Este navegador no permite notificaciones');
+    report(t('ask for permission'), pushSupport() === 'install' ? t('iPhone not added to the Home Screen') : t('the browser has no notifications'));
+    return toast(pushSupport() === 'install' ? t('On iPhone, first add Puente to the Home Screen (Share → Add to Home Screen) and turn notifications on from there') : t('This browser does not allow notifications'));
   }
   // Asking for permission has to be the first thing after the tap.
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') {
-    report('pedir permiso', `el permiso quedó en ${permission}`);
-    return toast('Las notificaciones están bloqueadas para este sitio. Permítelas en los ajustes del navegador o del teléfono');
+    report(t('ask for permission'), t('the permission ended up as {permission}', { permission }));
+    return toast(t("Notifications are blocked for this site. Allow them in the browser's or the phone's settings"));
   }
   set({ notify: true });
   if (isDesktopApp()) return;
   const problem = await enablePush(true);
-  toast(problem ? `Avisos activos solo con Puente abierto. No se pudo dejarlos con Puente cerrado: ${problem}` : 'Avisos activados en este dispositivo, también con Puente cerrado. Te mandé uno de prueba');
+  toast(problem ? t('Notifications work only while Puente is open. They could not be kept on with Puente closed: {problem}', { problem }) : t('Notifications turned on for this device, also with Puente closed. I sent you a test one'));
 }
 
 export function toggleNotify() {

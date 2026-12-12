@@ -8,6 +8,7 @@ import { Tabs } from './fx';
 import { askConfirm } from './ui';
 import { STATUS_LABEL, fmtAgo } from './format';
 import { api, cmd, get, openModal, openOffice, openUsage, selectAgent, selectWorkspace, set, toast, useStore, visitHost } from './store';
+import { locale, t, tc, tx } from './i18n';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
 
@@ -16,15 +17,15 @@ const ICON = { size: 16, strokeWidth: 1.5 } as const;
 type Mcp = { enabled: boolean; token: string; url: string; activity: { ts: number; tool: string; ok: boolean; detail: string }[] };
 
 const TOOL_LABEL: Record<string, string> = {
-  list_projects: 'Listó los proyectos',
-  list_agents: 'Listó los agentes',
-  start_agent: 'Lanzó un agente',
-  send_message: 'Le escribió a un agente',
-  get_agent: 'Leyó un agente',
+  list_projects: t('Listed the projects'),
+  list_agents: t('Listed the agents'),
+  start_agent: t('Started an agent'),
+  send_message: t('Wrote to an agent'),
+  get_agent: t('Read an agent'),
 };
 
 /** A block of text to copy. What is copied can differ from what is shown, so a secret can stay masked on screen. */
-function CopyBlock({ text, shown, label }: { text: string; shown: string; label: string }) {
+function CopyBlock({ text, shown, copied }: { text: string; shown: string; copied: string }) {
   return (
     <div className="copy-block">
       <pre className="code">{shown}</pre>
@@ -32,13 +33,13 @@ function CopyBlock({ text, shown, label }: { text: string; shown: string; label:
         className="btn btn-sm"
         onClick={() =>
           navigator.clipboard?.writeText(text).then(
-            () => toast(`${label} copiado`),
-            () => toast('No se pudo copiar; selecciónalo a mano'),
+            () => toast(copied),
+            () => toast(t('Could not copy; select it by hand')),
           )
         }
       >
         <Copy {...ICON} />
-        <span>Copiar</span>
+        <span>{t('Copy')}</span>
       </button>
     </div>
   );
@@ -54,12 +55,12 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 
   const toggle = async () => {
     if (!mcp) return;
-    if (mcp.enabled && !(await askConfirm({ title: '¿Apagar el MCP de Puente?', body: 'Hermes y cualquier otro agente conectado dejan de poder mandarle trabajo a tus agentes. El token se conserva.', confirm: 'Apagar', danger: true }))) return;
+    if (mcp.enabled && !(await askConfirm({ title: t("Turn off Puente's MCP?"), body: t('Hermes and any other connected agent will no longer be able to send work to your agents. The token is kept.'), confirm: t('Turn off'), danger: true }))) return;
     await api('/api/mcp', { enabled: !mcp.enabled }).catch((e) => toast(e.message));
     load();
   };
   const rotate = async () => {
-    if (!(await askConfirm({ title: '¿Cambiar el token?', body: 'El token actual deja de servir. Hay que pegar el nuevo en la configuración de cada agente conectado.', confirm: 'Cambiar token', danger: true }))) return;
+    if (!(await askConfirm({ title: t('Change the token?'), body: t('The current token stops working. The new one has to be pasted into the settings of every connected agent.'), confirm: t('Change token'), danger: true }))) return;
     await api('/api/mcp/rotate', {}).catch((e) => toast(e.message));
     load();
   };
@@ -70,55 +71,55 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
   const powershell = `$h = @{ Authorization = "Bearer ${token}"; Accept = "application/json, text/event-stream" }\n$b = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_agents","arguments":{}}}'\nInvoke-RestMethod -Method Post -Uri "${mcp?.url ?? ''}" -Headers $h -ContentType "application/json" -Body $b`;
 
   return (
-    <Dialog title="MCP: que otros agentes le manden trabajo a los tuyos" onClose={onClose} width={640}>
+    <Dialog title={t('MCP: let other agents send work to yours')} onClose={onClose} width={640}>
       <div className="dialog-body mcp">
         {!mcp ? (
-          <p className="dialog-text">Consultando</p>
+          <p className="dialog-text">{tc('mcp', 'Checking')}</p>
         ) : (
           <>
             <p className="dialog-text">
-              Con esto, Hermes u otro agente de esta máquina puede ver tus proyectos y agentes de Claude Code, lanzar un agente, escribirle y leer lo que contestó. No puede aprobar permisos, responder las preguntas de un agente ni cambiar su modo: eso se queda aquí, contigo. Los agentes que lanza siempre piden permiso.
+              {t("With this, Hermes or another agent on this machine can see your Claude Code projects and agents, start an agent, write to it and read what it answered. It cannot approve permissions, answer an agent's questions or change its mode: that stays here, with you. The agents it starts always ask for permission.")}
             </p>
             {mcp.enabled ? (
               <>
                 <div className="mcp-row">
-                  <span className="mcp-label">Dirección</span>
+                  <span className="mcp-label">{t('Address')}</span>
                   <code className="mono">{mcp.url}</code>
                 </div>
                 <div className="mcp-row">
                   <span className="mcp-label">Token</span>
                   <code className="mono mcp-token">{seen}</code>
                   <button className="btn btn-sm" onClick={() => setShown((v) => !v)}>
-                    {shown ? 'Ocultar' : 'Mostrar'}
+                    {shown ? t('Hide') : t('Show')}
                   </button>
-                  <button className="btn btn-sm" onClick={() => navigator.clipboard?.writeText(token).then(() => toast('Token copiado'), () => {})}>
+                  <button className="btn btn-sm" onClick={() => navigator.clipboard?.writeText(token).then(() => toast(t('Token copied')), () => {})}>
                     <Copy {...ICON} />
-                    <span>Copiar</span>
+                    <span>{t('Copy')}</span>
                   </button>
                 </div>
 
                 <h3>Hermes</h3>
                 <p className="dialog-text">
-                  Pega esto en el <span className="mono">config.yaml</span> de Hermes (se abre con <span className="mono">hermes config edit</span>) y reinicia su gateway. Solo funciona desde esta misma máquina.
+                  {tx("Paste this into Hermes's {file} (it opens with {command}) and restart its gateway. It only works from this same machine.", { file: <span className="mono">config.yaml</span>, command: <span className="mono">hermes config edit</span> })}
                 </p>
-                <CopyBlock shown={shown ? yaml : yaml.replace(token, seen)} text={yaml} label="Fragmento" />
-                {!shown && <p className="remote-note">El fragmento se copia con el token real aunque aquí se vea oculto.</p>}
+                <CopyBlock shown={shown ? yaml : yaml.replace(token, seen)} text={yaml} copied={t('Snippet copied')} />
+                {!shown && <p className="remote-note">{t('The snippet is copied with the real token even though it looks hidden here.')}</p>}
 
                 <h3>Grok Bot</h3>
                 <p className="dialog-text">
-                  Sus Bots corren en la nube de xAI y, según su documentación, no alcanzan esta máquina ni tu tailnet, así que no se pueden conectar como a Hermes. Hay un camino sin probar: con «Execution on this computer» en «Always allow», pedirle al Bot que ejecute en la PC un comando como este.
+                  {t('Its Bots run in the xAI cloud and, according to its documentation, cannot reach this machine or your tailnet, so they cannot be connected the way Hermes is. There is an untested route: with "Execution on this computer" set to "Always allow", ask the Bot to run a command like this one on the PC.')}
                 </p>
-                <CopyBlock shown={shown ? powershell : powershell.replace(token, seen)} text={powershell} label="Comando" />
+                <CopyBlock shown={shown ? powershell : powershell.replace(token, seen)} text={powershell} copied={t('Command copied')} />
 
-                <h3>Actividad reciente</h3>
+                <h3>{t('Recent activity')}</h3>
                 {mcp.activity.length === 0 ? (
-                  <p className="remote-note">Todavía nadie ha usado el MCP.</p>
+                  <p className="remote-note">{t('Nobody has used the MCP yet.')}</p>
                 ) : (
                   <ul className="mcp-log">
                     {mcp.activity.slice(0, 12).map((a, i) => (
                       <li key={i} className={a.ok ? '' : 'neg'}>
                         <span>{TOOL_LABEL[a.tool] ?? a.tool}</span>
-                        <span className="mono">{a.ok ? a.detail : `rechazado: ${a.detail}`}</span>
+                        <span className="mono">{a.ok ? a.detail : t('denied: {detail}', { detail: a.detail })}</span>
                         <span className="mono">{fmtAgo(a.ts)}</span>
                       </li>
                     ))}
@@ -126,20 +127,20 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
                 )}
               </>
             ) : (
-              <p className="dialog-text">Está apagado. Al encenderlo se crea un token propio; sin ese token nadie entra, y tampoco se puede usar desde una página web.</p>
+              <p className="dialog-text">{t('It is off. Turning it on creates a token of its own; without that token nobody gets in, and it cannot be used from a web page either.')}</p>
             )}
             <footer className="dialog-foot">
               {mcp.enabled && (
                 <button className="btn" onClick={rotate}>
-                  Cambiar token
+                  {t('Change token')}
                 </button>
               )}
               <span className="card-spacer" />
               <button className="btn" onClick={onClose}>
-                Cerrar
+                {t('Close')}
               </button>
               <button className={`btn ${mcp.enabled ? '' : 'btn-primary'}`} onClick={toggle}>
-                {mcp.enabled ? 'Apagar MCP' : 'Encender MCP'}
+                {mcp.enabled ? t('Turn off MCP') : t('Turn on MCP')}
               </button>
             </footer>
           </>
@@ -164,7 +165,7 @@ function Qr({ text }: { text: string }) {
     return { d, n };
   }, [text]);
   return (
-    <svg className="qr" viewBox={`-2 -2 ${path.n + 4} ${path.n + 4}`} role="img" aria-label="Código QR de la dirección">
+    <svg className="qr" viewBox={`-2 -2 ${path.n + 4} ${path.n + 4}`} role="img" aria-label={t('QR code of the address')}>
       <rect x={-2} y={-2} width={path.n + 4} height={path.n + 4} rx={1.5} fill="#fff" />
       <path d={path.d} fill="#141415" />
     </svg>
@@ -197,56 +198,63 @@ export function RemoteDialog({ onClose }: { onClose: () => void }) {
   };
 
   let state: ReactNode;
-  if (!remote) state = <p className="dialog-text">Consultando Tailscale</p>;
-  else if (!remote.installed) state = <p className="dialog-text">Tailscale no está instalado en esta máquina. Instálalo y entra a tu tailnet para abrir Puente desde otros dispositivos.</p>;
-  else if (!remote.running) state = <p className="dialog-text">Tailscale está apagado en esta máquina. Enciéndelo y vuelve a abrir este panel.</p>;
+  if (!remote) state = <p className="dialog-text">{t('Checking Tailscale')}</p>;
+  else if (!remote.installed) state = <p className="dialog-text">{t('Tailscale is not installed on this machine. Install it and join your tailnet to open Puente from other devices.')}</p>;
+  else if (!remote.running) state = <p className="dialog-text">{t('Tailscale is off on this machine. Turn it on and open this panel again.')}</p>;
   else if (remote.on && remote.url)
     state = (
       <div className="remote-on">
         <Qr text={remote.url} />
         <div className="remote-info">
-          <p className="dialog-text">Abre esta dirección desde cualquier dispositivo conectado a tu tailnet, o escanea el código con tu teléfono.</p>
+          <p className="dialog-text">{t('Open this address from any device connected to your tailnet, or scan the code with your phone.')}</p>
           <button
             className="remote-url mono"
             onClick={() =>
               navigator.clipboard?.writeText(remote.url!).then(
-                () => toast('Dirección copiada'),
+                () => toast(t('Address copied')),
                 () => {},
               )
             }
-            title="Copiar"
+            title={t('Copy')}
           >
             <span>{remote.url}</span>
             <Copy {...ICON} />
           </button>
-          <p className="remote-note">Solo responde dentro de tu tailnet, con HTTPS. Los agentes siguen trabajando mientras esta máquina esté encendida y Puente abierto.</p>
+          <p className="remote-note">{t('It only answers inside your tailnet, over HTTPS. The agents keep working as long as this machine is on and Puente is open.')}</p>
         </div>
       </div>
     );
-  else state = <p className="dialog-text">Con Tailscale Serve, Puente queda en una dirección HTTPS que solo existe dentro de tu tailnet{remote.name ? `, en ${remote.name}` : ''}. Nada se publica a internet.</p>;
+  else
+    state = (
+      <p className="dialog-text">
+        {remote.name
+          ? t('With Tailscale Serve, Puente gets an HTTPS address that only exists inside your tailnet, on {name}. Nothing is published to the internet.', { name: remote.name })
+          : t('With Tailscale Serve, Puente gets an HTTPS address that only exists inside your tailnet. Nothing is published to the internet.')}
+      </p>
+    );
 
   return (
-    <Dialog title="Acceso desde tu tailnet" onClose={onClose} width={560}>
+    <Dialog title={t('Access from your tailnet')} onClose={onClose} width={560}>
       <div className="dialog-body">
         {state}
         {remote?.error && <p className="dialog-text neg">{remote.error}</p>}
         {desktop && login !== null && (
           <label className="switch-row">
             <span>
-              <span>Abrir Puente al iniciar sesión</span>
-              <span className="menu-hint">Para que esté disponible aunque no lo abras a mano</span>
+              <span>{t('Open Puente at login')}</span>
+              <span className="menu-hint">{t('So it is available even if you do not open it by hand')}</span>
             </span>
             <input type="checkbox" role="switch" checked={login} onChange={async (e) => setLogin(await desktop.setLogin(e.target.checked))} />
           </label>
         )}
         <footer className="dialog-foot">
           <button className="btn" onClick={onClose}>
-            Cerrar
+            {t('Close')}
           </button>
           {remote?.installed && remote.running && (
             <button className={`btn ${remote.on ? '' : 'btn-primary'}`} disabled={busy} onClick={toggle}>
               <RadioTower {...ICON} />
-              <span>{busy ? 'Aplicando' : remote.on ? 'Desactivar acceso' : 'Activar acceso'}</span>
+              <span>{busy ? t('Applying') : remote.on ? t('Turn off access') : t('Turn on access')}</span>
             </button>
           )}
         </footer>
@@ -280,7 +288,7 @@ function splitDiff(diff: string): FileDiff[] {
   return out;
 }
 
-const CODE_LABEL: Record<string, string> = { '??': 'nuevo', A: 'nuevo', M: 'editado', D: 'borrado', R: 'renombrado' };
+const CODE_LABEL: Record<string, string> = { '??': tc('file', 'new'), A: tc('file', 'new'), M: tc('file', 'edited'), D: tc('file', 'deleted'), R: tc('file', 'renamed') };
 
 export function ChangesDialog({ agentId, projectId, onClose }: { agentId?: string; projectId?: string; onClose: () => void }) {
   const [data, setData] = useState<Changes | null>(null);
@@ -304,11 +312,11 @@ export function ChangesDialog({ agentId, projectId, onClose }: { agentId?: strin
   const where = agent?.worktree?.branch || project?.git?.branch;
 
   return (
-    <Dialog title={`Cambios en ${project?.name ?? 'el proyecto'}${where ? ` · ${where}` : ''}`} onClose={onClose} width={920}>
+    <Dialog title={`${project ? t('Changes in {name}', { name: project.name }) : t('Changes in the project')}${where ? ` · ${where}` : ''}`} onClose={onClose} width={920}>
       <div className="changes">
         <div className="changes-bar">
           <span className="mono">
-            {data ? `${data.files.length} ${data.files.length === 1 ? 'archivo' : 'archivos'}` : 'Leyendo cambios'}
+            {data ? (data.files.length === 1 ? t('{n} file', { n: data.files.length }) : t('{n} files', { n: data.files.length })) : t('Reading changes')}
             {data && files.length > 0 && (
               <>
                 {' · '}
@@ -317,7 +325,7 @@ export function ChangesDialog({ agentId, projectId, onClose }: { agentId?: strin
             )}
           </span>
           <span className="card-spacer" />
-          <button className="icon-btn" onClick={load} title="Actualizar" aria-label="Actualizar">
+          <button className="icon-btn" onClick={load} title={t('Refresh')} aria-label={t('Refresh')}>
             <RefreshCw {...ICON} />
           </button>
           {agent && data && data.files.length > 0 && (
@@ -325,17 +333,17 @@ export function ChangesDialog({ agentId, projectId, onClose }: { agentId?: strin
               className="btn btn-sm"
               disabled={agent.running}
               onClick={() => {
-                cmd('send', { agentId: agent.id, text: 'Revisa los cambios pendientes y haz commit con un mensaje claro. No hagas push.' });
+                cmd('send', { agentId: agent.id, text: t('Review the pending changes and commit them with a clear message. Do not push.') });
                 onClose();
               }}
             >
-              Pedir commit al agente
+              {t('Ask the agent to commit')}
             </button>
           )}
         </div>
         <div className="changes-list">
-          {data && !data.git && <p className="dir-empty">Esta carpeta no es un repositorio git</p>}
-          {data?.git && data.files.length === 0 && <p className="dir-empty">Sin cambios desde el último commit</p>}
+          {data && !data.git && <p className="dir-empty">{t('This folder is not a git repository')}</p>}
+          {data?.git && data.files.length === 0 && <p className="dir-empty">{t('No changes since the last commit')}</p>}
           {files.map((f) => {
             const isOpen = open[f.path] ?? files.length <= 6;
             const code = codes.get(f.path) ?? (f.isNew ? '??' : 'M');
@@ -344,7 +352,7 @@ export function ChangesDialog({ agentId, projectId, onClose }: { agentId?: strin
                 <button className="change-head" onClick={() => setOpen((o) => ({ ...o, [f.path]: !isOpen }))} aria-expanded={isOpen}>
                   <ChevronRight {...ICON} className="chevron" />
                   <span className="change-path mono">{f.path}</span>
-                  <span className="change-kind">{CODE_LABEL[code] ?? CODE_LABEL[code[0]] ?? 'editado'}</span>
+                  <span className="change-kind">{CODE_LABEL[code] ?? CODE_LABEL[code[0]] ?? tc('file', 'edited')}</span>
                   <span className="mono pos">+{f.added}</span>
                   <span className="mono neg">−{f.removed}</span>
                 </button>
@@ -358,7 +366,8 @@ export function ChangesDialog({ agentId, projectId, onClose }: { agentId?: strin
                     ))}
                     {f.lines.length > 600 && (
                       <div className="diff-hunk">
-                        <span />… {f.lines.length - 600} líneas más
+                        <span />
+                        {t('… {n} more lines', { n: f.lines.length - 600 })}
                       </div>
                     )}
                   </pre>
@@ -366,7 +375,7 @@ export function ChangesDialog({ agentId, projectId, onClose }: { agentId?: strin
               </section>
             );
           })}
-          {data?.truncated && <p className="dir-empty">El diff es muy largo y se muestra recortado</p>}
+          {data?.truncated && <p className="dir-empty">{t('The diff is very long and is shown cut short')}</p>}
         </div>
       </div>
     </Dialog>
@@ -400,7 +409,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
     for (const p of s.projects) {
       all.push({
         key: `p${p.id}`,
-        label: `Nuevo agente en ${p.name}`,
+        label: t('New agent in {name}', { name: p.name }),
         hint: workspaceOf.get(p.workspaceId)?.name,
         icon: <Plus {...ICON} />,
         run: () => {
@@ -410,17 +419,17 @@ export function Palette({ onClose }: { onClose: () => void }) {
       });
     }
     for (const w of s.workspaces) {
-      if (w.id !== s.workspaceId) all.push({ key: `w${w.id}`, label: `Ir al workspace ${w.name}`, icon: <LayoutGrid {...ICON} />, run: () => selectWorkspace(w.id) });
+      if (w.id !== s.workspaceId) all.push({ key: `w${w.id}`, label: t('Go to workspace {name}', { name: w.name }), icon: <LayoutGrid {...ICON} />, run: () => selectWorkspace(w.id) });
     }
-    all.push({ key: 'overview', label: 'Resumen del workspace', icon: <LayoutGrid {...ICON} />, run: () => selectAgent(null) });
-    all.push({ key: 'office', label: 'Oficina: los agentes en sus escritorios', icon: <Building2 {...ICON} />, run: openOffice });
-    all.push({ key: 'usage', label: 'Uso: tokens y costo por modelo y proyecto', icon: <ChartColumn {...ICON} />, run: openUsage });
-    all.push({ key: 'add', label: 'Agregar proyecto', icon: <FolderPlus {...ICON} />, run: () => openModal({ kind: 'add' }) });
-    all.push({ key: 'remote', label: 'Acceso desde tu tailnet', icon: <RadioTower {...ICON} />, run: () => openModal({ kind: 'remote' }) });
-    for (const h of s.hosts || []) if (!h.self && h.url) all.push({ key: `h${h.name}`, label: `Usar ${h.name} desde aquí`, icon: <Laptop {...ICON} />, run: () => visitHost(h) });
+    all.push({ key: 'overview', label: t('Workspace overview'), icon: <LayoutGrid {...ICON} />, run: () => selectAgent(null) });
+    all.push({ key: 'office', label: t('Office: the agents at their desks'), icon: <Building2 {...ICON} />, run: openOffice });
+    all.push({ key: 'usage', label: t('Usage: tokens and cost by model and project'), icon: <ChartColumn {...ICON} />, run: openUsage });
+    all.push({ key: 'add', label: t('Add project'), icon: <FolderPlus {...ICON} />, run: () => openModal({ kind: 'add' }) });
+    all.push({ key: 'remote', label: t('Access from your tailnet'), icon: <RadioTower {...ICON} />, run: () => openModal({ kind: 'remote' }) });
+    for (const h of s.hosts || []) if (!h.self && h.url) all.push({ key: `h${h.name}`, label: t('Use {name} from here', { name: h.name }), icon: <Laptop {...ICON} />, run: () => visitHost(h) });
     all.push({
       key: 'theme',
-      label: s.theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro',
+      label: s.theme === 'dark' ? t('Switch to light theme') : t('Switch to dark theme'),
       icon: s.theme === 'dark' ? <Sun {...ICON} /> : <Moon {...ICON} />,
       run: () => set({ theme: s.theme === 'dark' ? 'light' : 'dark' }),
     });
@@ -444,14 +453,14 @@ export function Palette({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Dialog title="Ir a" onClose={onClose} width={560} bare>
+    <Dialog title={t('Go to')} onClose={onClose} width={560} bare>
       <div className="palette">
         <div className="palette-input">
           <Search {...ICON} />
           <input
             autoFocus
             value={query}
-            placeholder="Buscar agentes, proyectos y acciones"
+            placeholder={t('Search agents, projects and actions')}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') {
@@ -475,7 +484,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
               {e.hint && <span className="row-meta">{e.hint}</span>}
             </button>
           ))}
-          {shown.length === 0 && <p className="dir-empty">Nada coincide</p>}
+          {shown.length === 0 && <p className="dir-empty">{t('Nothing matches')}</p>}
         </div>
       </div>
     </Dialog>
@@ -502,7 +511,7 @@ type LogEntry = {
 type PastSession = { sessionId: string; title: string; lastModified: number; branch: string; agentId: string | null; archived: boolean };
 type History = { entries: LogEntry[]; sessions: PastSession[]; logToRepo: boolean; repoFile: string };
 
-const when = (ts: number) => new Date(ts).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const when = (ts: number) => new Date(ts).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const span = (ms: number) => {
   const s = Math.round(ms / 1000);
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min`;
@@ -542,27 +551,27 @@ export function HistoryDialog({ projectId, onClose }: { projectId: string; onClo
       onClose();
       return cmd('createAgent', { projectId, resumeSessionId: sessionId });
     }
-    toast('Esa conversación ya no existe');
+    toast(t('That conversation no longer exists'));
   };
 
   return (
-    <Dialog title={`Historial de ${project?.name ?? 'el proyecto'}`} onClose={onClose} width={760}>
+    <Dialog title={project ? t('History of {name}', { name: project.name }) : t('History of the project')} onClose={onClose} width={760}>
       <div className="history">
         <div className="history-bar">
           <Tabs
             tabs={[
-              { id: 'log', label: 'Bitácora' },
-              { id: 'sessions', label: 'Conversaciones' },
+              { id: 'log', label: t('Log') },
+              { id: 'sessions', label: t('Conversations') },
             ]}
             value={tab}
             onChange={setTab}
           />
-          <input className="filter" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar" />
+          <input className="filter" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Search')} />
         </div>
 
         <div className="history-list">
-          {!data && <p className="dir-empty">Leyendo el historial</p>}
-          {data && tab === 'log' && entries.length === 0 && <p className="dir-empty">{query ? 'Nada coincide' : 'Aquí queda cada turno que termine un agente en este proyecto'}</p>}
+          {!data && <p className="dir-empty">{t('Reading the history')}</p>}
+          {data && tab === 'log' && entries.length === 0 && <p className="dir-empty">{query ? t('Nothing matches') : t('Every turn an agent finishes in this project is kept here')}</p>}
           {data &&
             tab === 'log' &&
             entries.map((e) => (
@@ -578,9 +587,9 @@ export function HistoryDialog({ projectId, onClose }: { projectId: string; onClo
                 {e.summary && <span className="log-summary">{e.summary}</span>}
                 {(e.files.length > 0 || e.commits.length > 0 || e.outcome !== 'ok') && (
                   <span className="log-meta mono">
-                    {e.outcome === 'interrupted' && <span>interrumpido</span>}
-                    {e.outcome === 'error' && <span className="neg">terminó con error</span>}
-                    {e.files.length > 0 && <span title={e.files.join('\n')}>{e.files.length === 1 ? e.files[0] : `${e.files.length} archivos`}</span>}
+                    {e.outcome === 'interrupted' && <span>{t('interrupted')}</span>}
+                    {e.outcome === 'error' && <span className="neg">{t('ended with an error')}</span>}
+                    {e.files.length > 0 && <span title={e.files.join('\n')}>{e.files.length === 1 ? e.files[0] : t('{n} files', { n: e.files.length })}</span>}
                     {e.commits.map((c) => (
                       <span key={c}>commit {c}</span>
                     ))}
@@ -588,7 +597,7 @@ export function HistoryDialog({ projectId, onClose }: { projectId: string; onClo
                 )}
               </button>
             ))}
-          {data && tab === 'sessions' && sessions.length === 0 && <p className="dir-empty">{query ? 'Nada coincide' : 'No hay conversaciones de Claude Code en esta carpeta'}</p>}
+          {data && tab === 'sessions' && sessions.length === 0 && <p className="dir-empty">{query ? t('Nothing matches') : t('There are no Claude Code conversations in this folder')}</p>}
           {data &&
             tab === 'sessions' &&
             sessions.map((s) => (
@@ -596,7 +605,7 @@ export function HistoryDialog({ projectId, onClose }: { projectId: string; onClo
                 <span className="log-head">
                   <span className="mono">{when(s.lastModified)}</span>
                   <span className="log-agent">{s.branch}</span>
-                  <span className="mono">{s.agentId ? (s.archived ? 'archivada · restaurar' : 'abierta en Puente') : 'de la terminal · reanudar'}</span>
+                  <span className="mono">{s.agentId ? (s.archived ? t('archived · restore') : t('open in Puente')) : t('from the terminal · resume')}</span>
                 </span>
                 <span className="log-prompt">{s.title}</span>
               </button>
@@ -606,16 +615,16 @@ export function HistoryDialog({ projectId, onClose }: { projectId: string; onClo
         <footer className="history-foot">
           <label className="switch-row">
             <span>
-              <span>Guardar también en el repo</span>
+              <span>{t('Also save to the repo')}</span>
               <span className="menu-hint">
-                Cada turno se agrega a <span className="mono">{data?.repoFile ?? 'docs/bitacora.md'}</span>, para que viaje con el código y lo lean otros agentes
+                {tx('Every turn is added to {file}, so it travels with the code and other agents can read it', { file: <span className="mono">{data?.repoFile ?? 'docs/bitacora.md'}</span> })}
               </span>
             </span>
             <input type="checkbox" role="switch" checked={!!project?.logToRepo} onChange={(e) => cmd('setProjectLog', { id: projectId, repo: e.target.checked })} />
           </label>
           {data && data.entries.length > 0 && (
             <p className="history-total mono">
-              {data.entries.length} {data.entries.length === 1 ? 'turno' : 'turnos'} · ${total.toFixed(2)}
+              {data.entries.length === 1 ? t('{n} turn', { n: data.entries.length }) : t('{n} turns', { n: data.entries.length })} · ${total.toFixed(2)}
             </p>
           )}
         </footer>

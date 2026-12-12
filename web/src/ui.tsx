@@ -5,6 +5,11 @@ import { Check, ChevronDown, X } from 'lucide-react';
 import { ThinkingOrb } from 'thinking-orbs';
 import { fmtDuration, fmtTokens } from './format';
 import { useStore, set, get, type Agent } from './store';
+import { t } from './i18n';
+
+// The server writes the activity line in its own language, which can differ from this page's.
+const COMPACTING = /^(?:Compacting|Compactando)/;
+const INTERRUPTING = /^(?:Interrupting|Interrumpiendo)/;
 
 // ---- menu --------------------------------------------------------------------
 
@@ -137,7 +142,7 @@ export function ContextMeter({ context, ticks = 24, compacting = false }: { cont
   const filled = context && context.used > 0 ? Math.max(1, Math.round((pct / 100) * ticks)) : 0;
   const level = pct >= 90 ? 'high' : pct >= 75 ? 'warn' : 'ok';
   return (
-    <span className={`meter meter-${level} ${compacting ? 'meter-compacting' : ''}`} role="meter" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Ventana de contexto">
+    <span className={`meter meter-${level} ${compacting ? 'meter-compacting' : ''}`} role="meter" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={t('Context window')}>
       {Array.from({ length: ticks }, (_, i) => (
         <i key={i} className={i < filled ? 'on' : ''} />
       ))}
@@ -147,19 +152,19 @@ export function ContextMeter({ context, ticks = 24, compacting = false }: { cont
 
 export function ContextReadout({ agent }: { agent: Agent }) {
   const c = agent.context;
-  const compacting = agent.running && agent.activity.startsWith('Compactando');
+  const compacting = agent.running && COMPACTING.test(agent.activity);
   const items: MenuItem[] = c?.parts?.length
-    ? [{ heading: 'Qué ocupa el contexto' }, ...c.parts.map((p) => ({ label: p.name, hint: `${fmtTokens(p.tokens)} tokens`, onSelect: () => {} }))]
-    : [{ heading: 'Se mide al terminar el primer turno' }];
+    ? [{ heading: t('What takes up the context') }, ...c.parts.map((p) => ({ label: p.name, hint: `${fmtTokens(p.tokens)} tokens`, onSelect: () => {} }))]
+    : [{ heading: t('Measured when the first turn ends') }];
   return (
     <Menu
       items={items}
       align="end"
       width={280}
       trigger={(p) => (
-        <button {...p} className="readout" title="Ventana de contexto">
+        <button {...p} className="readout" title={t('Context window')}>
           <ContextMeter context={c} compacting={compacting} />
-          <span className="readout-text">{c ? `${fmtTokens(c.used)} / ${fmtTokens(c.max)}` : 'Sin medir'}</span>
+          <span className="readout-text">{c ? `${fmtTokens(c.used)} / ${fmtTokens(c.max)}` : t('Not measured')}</span>
         </button>
       )}
     />
@@ -179,8 +184,8 @@ export function Orb({ state = 'breathing', size = 20, label, color }: { state?: 
 /** Which orb fits what an agent is doing right now. */
 export function orbFor(agent: Pick<Agent, 'status' | 'activity'>): OrbState {
   const doing = agent.activity || '';
-  if (doing.startsWith('Compactando')) return 'weaving';
-  if (doing.startsWith('Interrumpiendo')) return 'shaping';
+  if (COMPACTING.test(doing)) return 'weaving';
+  if (INTERRUPTING.test(doing)) return 'shaping';
   if (agent.status === 'thinking') return 'breathing';
   if (/^(Grep|Glob|Read|ToolSearch|WebSearch|WebFetch)\b/.test(doing)) return 'searching';
   if (/^(Edit|Write|MultiEdit|NotebookEdit)\b/.test(doing)) return 'composing';
@@ -203,8 +208,8 @@ export function Waiting({ text, state = 'breathing' }: { text: string; state?: O
 export function Elapsed({ since }: { since: number }) {
   const [, tick] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
   }, []);
   return <span className="mono">{fmtDuration(Date.now() - since)}</span>;
 }
@@ -223,7 +228,7 @@ export function Dialog({ title, onClose, children, width = 440, bare = false }: 
         {!bare && (
           <header className="dialog-head">
             <h2>{title}</h2>
-            <button className="icon-btn" onClick={onClose} aria-label="Cerrar">
+            <button className="icon-btn" onClick={onClose} aria-label={t('Close')}>
               <X size={16} strokeWidth={1.5} />
             </button>
           </header>
@@ -276,7 +281,7 @@ export function AskHost() {
         )}
         <footer className="dialog-foot">
           <button type="button" className="btn" onClick={() => close(false)}>
-            Cancelar
+            {t('Cancel')}
           </button>
           <button type="submit" className={`btn ${ask.kind === 'confirm' && ask.danger ? 'btn-danger' : 'btn-primary'}`} autoFocus={ask.kind === 'confirm'}>
             {ask.confirm}
@@ -292,10 +297,10 @@ export function Toasts() {
   if (!toasts.length) return null;
   return (
     <div className="toasts" role="status">
-      {toasts.map((t) => (
-        <div key={t.id} className="toast">
-          <span>{t.text}</span>
-          <button className="icon-btn" aria-label="Cerrar" onClick={() => set({ toasts: get().toasts.filter((x) => x.id !== t.id) })}>
+      {toasts.map((toast) => (
+        <div key={toast.id} className="toast">
+          <span>{toast.text}</span>
+          <button className="icon-btn" aria-label={t('Close')} onClick={() => set({ toasts: get().toasts.filter((x) => x.id !== toast.id) })}>
             <X size={14} strokeWidth={1.5} />
           </button>
         </div>

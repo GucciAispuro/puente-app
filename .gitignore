@@ -12,3 +12,8 @@ node_modules.nosync
 *.key
 *.p12
 *.pfx
+
+# AI Micro: built on each Mac with npm run micro:build
+/build/micro-helper
+.stryker-tmp
+reports/mutation

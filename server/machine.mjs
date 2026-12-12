@@ -5,6 +5,7 @@ import os from 'node:os';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { t } from './i18n.mjs';
 
 const WIN = process.platform === 'win32';
 const MAC = process.platform === 'darwin';
@@ -67,7 +68,7 @@ async function readDisks() {
     const s = await fsp.statfs(root).catch(() => null);
     if (!s || !s.blocks) continue;
     const total = s.blocks * s.bsize;
-    out.push({ name: WIN ? root.slice(0, 2) : 'Disco', total, used: total - s.bavail * s.bsize });
+    out.push({ name: WIN ? root.slice(0, 2) : t('Disk'), total, used: total - s.bavail * s.bsize });
   }
   return out;
 }
@@ -115,9 +116,10 @@ export async function topProcesses(limit = 8) {
 
 // ---- power ---------------------------------------------------------------------
 
-const POWER = {
+// Read when the action is asked for: the note Windows shows is in the language of that moment.
+const powerCommands = () => ({
   win32: {
-    restart: ['shutdown.exe', ['/r', '/t', '5', '/c', 'Reinicio pedido desde Puente']],
+    restart: ['shutdown.exe', ['/r', '/t', '5', '/c', t('Restart requested from Puente')]],
     sleep: ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"]],
   },
   darwin: {
@@ -128,7 +130,7 @@ const POWER = {
     restart: ['systemctl', ['reboot']],
     sleep: ['systemctl', ['suspend']],
   },
-};
+});
 
 /**
  * Restart or suspend this machine. `confirm` has to be the machine's own name:
@@ -136,12 +138,12 @@ const POWER = {
  * Returns an error message, or '' once the action is on its way.
  */
 export async function power(action, confirm) {
-  const command = POWER[process.platform]?.[action];
-  if (!command) return 'Esta máquina no admite esa acción';
-  if (confirm !== os.hostname()) return 'Falta confirmar la acción';
+  const command = powerCommands()[process.platform]?.[action];
+  if (!command) return t('This machine does not support that action');
+  if (confirm !== os.hostname()) return t('The action was not confirmed');
   // PUENTE_DRY_RUN=1 goes through everything except the command itself.
   if (process.env.PUENTE_DRY_RUN) {
-    console.log('[power] en seco:', command[0], command[1].join(' '));
+    console.log('[power] dry run:', command[0], command[1].join(' '));
     return '';
   }
   // Let the answer reach the browser before the machine goes away.

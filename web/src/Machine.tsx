@@ -5,6 +5,7 @@ import { Waiting, askConfirm, askText } from './ui';
 import { Tabs } from './fx';
 import { fmtAgo, fmtBytes, fmtUptime } from './format';
 import { api, hostHint, loadHosts, set, toast, useStore, visitHost } from './store';
+import { t, tc } from './i18n';
 
 const TerminalPane = lazy(() => import('./TerminalPane'));
 const ScreenPane = lazy(() => import('./ScreenPane'));
@@ -13,10 +14,10 @@ const ICON = { size: 16, strokeWidth: 1.5 } as const;
 
 type Tab = 'status' | 'terminal' | 'files' | 'screen';
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'status', label: 'Estado' },
+  { id: 'status', label: t('Status') },
   { id: 'terminal', label: 'Terminal' },
-  { id: 'files', label: 'Archivos' },
-  { id: 'screen', label: 'Pantalla' },
+  { id: 'files', label: t('Files') },
+  { id: 'screen', label: t('Screen') },
 ];
 
 type Status = {
@@ -37,9 +38,9 @@ export function Machine() {
   const [status, setStatus] = useState<Status | null>(null);
   const others = useStore((s) => s.hosts)?.filter((h) => !h.self) ?? [];
   useEffect(() => loadHosts(), []);
-  const choose = (t: Tab) => {
-    localStorage.setItem('puente-machine-tab', t);
-    setTab(t);
+  const choose = (next: Tab) => {
+    localStorage.setItem('puente-machine-tab', next);
+    setTab(next);
   };
 
   useEffect(() => {
@@ -57,16 +58,16 @@ export function Machine() {
   return (
     <section className="machine">
       <header className="page-head">
-        <button className="icon-btn nav-toggle" aria-label="Abrir navegación" onClick={() => set({ navOpen: true })}>
+        <button className="icon-btn nav-toggle" aria-label={t('Open navigation')} onClick={() => set({ navOpen: true })}>
           <MenuIcon {...ICON} />
         </button>
         <div>
-          <h1>{status?.name.split('.')[0] ?? 'Máquina'}</h1>
-          <p>{status ? `${status.system} · encendida hace ${fmtUptime(status.uptime)}` : 'Leyendo el estado'}</p>
+          <h1>{status?.name.split('.')[0] ?? t('Machine')}</h1>
+          <p>{status ? t('{system} · up for {time}', { system: status.system, time: fmtUptime(status.uptime) }) : t('Reading the status')}</p>
         </div>
         {/* Each machine runs its own Puente: the others are one press away. */}
         {others.map((h) => (
-          <button key={h.name} className="btn btn-sm host-jump" disabled={!h.url} onClick={() => visitHost(h)} title={h.url ? `Usar ${h.name} desde aquí` : `${h.name}: ${hostHint(h).toLowerCase()}`}>
+          <button key={h.name} className="btn btn-sm host-jump" disabled={!h.url} onClick={() => visitHost(h)} title={h.url ? t('Use {name} from here', { name: h.name }) : `${h.name}: ${hostHint(h).toLowerCase()}`}>
             <i className={h.url ? 'on' : ''} />
             <span>{h.name}</span>
             {h.url && <ArrowRight {...ICON} />}
@@ -78,13 +79,13 @@ export function Machine() {
       </div>
       {tab === 'status' && <StatusPanel status={status} />}
       {tab === 'terminal' && (
-        <Suspense fallback={<Waiting text="Cargando la terminal" state="connecting" />}>
+        <Suspense fallback={<Waiting text={t('Loading the terminal')} state="connecting" />}>
           <TerminalPane />
         </Suspense>
       )}
       {tab === 'files' && <FilesPanel />}
       {tab === 'screen' && (
-        <Suspense fallback={<Waiting text="Cargando la pantalla" state="connecting" />}>
+        <Suspense fallback={<Waiting text={t('Loading the screen')} state="connecting" />}>
           <ScreenPane />
         </Suspense>
       )}
@@ -127,35 +128,35 @@ function StatusPanel({ status }: { status: Status | null }) {
     const name = status.name.split('.')[0];
     const ok = await askConfirm(
       action === 'restart'
-        ? { title: `¿Reiniciar ${name}?`, body: 'Se cierran los agentes, las terminales y todo lo que esté abierto en esta máquina. Puente vuelve solo si está configurado para abrirse al iniciar sesión.', confirm: 'Reiniciar', danger: true }
-        : { title: `¿Suspender ${name}?`, body: 'La máquina se duerme y deja de responder en el tailnet. No vas a poder volver a entrar desde aquí hasta que alguien la despierte.', confirm: 'Suspender', danger: true },
+        ? { title: t('Restart {name}?', { name }), body: t('The agents, the terminals and everything open on this machine are closed. Puente comes back on its own if it is set to open at login.'), confirm: t('Restart'), danger: true }
+        : { title: t('Put {name} to sleep?', { name }), body: t('The machine goes to sleep and stops answering on the tailnet. You will not be able to get back in from here until someone wakes it up.'), confirm: t('Sleep'), danger: true },
     );
     if (!ok) return;
     try {
       await api('/api/machine/power', { action, confirm: status.name });
-      toast(action === 'restart' ? `${name} se está reiniciando` : `${name} se está suspendiendo`);
+      toast(action === 'restart' ? t('{name} is restarting', { name }) : t('{name} is going to sleep', { name }));
     } catch (err) {
       toast((err as Error).message);
     }
   };
 
-  if (!status) return <Waiting text="Leyendo el estado de la máquina" state="searching" />;
+  if (!status) return <Waiting text={t("Reading the machine's status")} state="searching" />;
   const mem = status.memory;
   return (
     <div className="page machine-status">
       <dl className="gauges">
-        <Gauge label="CPU" value={`${Math.round(status.cpu)}%`} detail={`${status.cores} núcleos`} share={status.cpu / 100} />
-        <Gauge label="Memoria" value={`${Math.round((mem.used / mem.total) * 100)}%`} detail={`${fmtBytes(mem.used)} de ${fmtBytes(mem.total)}`} share={mem.used / mem.total} />
+        <Gauge label="CPU" value={`${Math.round(status.cpu)}%`} detail={t('{n} cores', { n: status.cores })} share={status.cpu / 100} />
+        <Gauge label={t('Memory')} value={`${Math.round((mem.used / mem.total) * 100)}%`} detail={t('{used} of {total}', { used: fmtBytes(mem.used), total: fmtBytes(mem.total) })} share={mem.used / mem.total} />
         {status.disks.map((d) => (
-          <Gauge key={d.name} label={d.name} value={`${Math.round((d.used / d.total) * 100)}%`} detail={`${fmtBytes(d.total - d.used)} libres de ${fmtBytes(d.total)}`} share={d.used / d.total} />
+          <Gauge key={d.name} label={d.name} value={`${Math.round((d.used / d.total) * 100)}%`} detail={t('{free} free of {total}', { free: fmtBytes(d.total - d.used), total: fmtBytes(d.total) })} share={d.used / d.total} />
         ))}
       </dl>
 
       <section className="fleet-group">
-        <h2>Lo que más consume</h2>
+        <h2>{t('Top processes')}</h2>
         <div className="procs">
-          {!procs && <Waiting text="Leyendo procesos" state="searching" />}
-          {procs?.length === 0 && <p className="machine-note">No se pudo leer la lista de procesos</p>}
+          {!procs && <Waiting text={t('Reading processes')} state="searching" />}
+          {procs?.length === 0 && <p className="machine-note">{t('Could not read the process list')}</p>}
           {procs?.map((p) => (
             <div key={p.pid} className="proc">
               <span className="proc-name">{p.name}</span>
@@ -170,17 +171,17 @@ function StatusPanel({ status }: { status: Status | null }) {
       <UpdateSection machine={status.name} />
 
       <section className="fleet-group">
-        <h2>Energía</h2>
+        <h2>{t('Power')}</h2>
         <div className="power">
           <button className="btn" onClick={() => power('restart')}>
             <RotateCw {...ICON} />
-            <span>Reiniciar</span>
+            <span>{t('Restart')}</span>
           </button>
           <button className="btn" onClick={() => power('sleep')}>
             <Moon {...ICON} />
-            <span>Suspender</span>
+            <span>{t('Sleep')}</span>
           </button>
-          <p>Las dos acciones piden confirmación antes de ejecutarse.</p>
+          <p>{t('Both actions ask for confirmation before they run.')}</p>
         </div>
       </section>
     </div>
@@ -237,7 +238,7 @@ function UpdateSection({ machine }: { machine: string }) {
     const timer = setInterval(async () => {
       try {
         const next = await api<Update>('/api/machine/update');
-        if (typeof next?.supported !== 'boolean') throw new Error('otro servidor');
+        if (typeof next?.supported !== 'boolean') throw new Error('another server');
         if (waitingFor && next.startedAt !== waitingFor) {
           // A different server answered: the new one. Its page may be new too.
           location.reload();
@@ -264,18 +265,21 @@ function UpdateSection({ machine }: { machine: string }) {
     return (
       <section className="fleet-group">
         <h2>Puente</h2>
-        <p className="machine-note">La interfaz ya es la nueva, pero Puente sigue corriendo con el código anterior. Reinícialo en la máquina para terminar de actualizar; después esta sección podrá hacerlo sola.</p>
+        <p className="machine-note">{t('The interface is already the new one, but Puente is still running the previous code. Restart it on the machine to finish updating; after that, this section will be able to do it on its own.')}</p>
       </section>
     );
   if (!info) return null;
   const name = machine.split('.')[0];
 
   const start = async (only: '' | 'restart') => {
-    const working = info.agentsRunning ? ` Hay ${info.agentsRunning === 1 ? 'un agente trabajando' : `${info.agentsRunning} agentes trabajando`}: se interrumpe y habrá que pedirle que siga.` : '';
+    // A second sentence for the confirmation, only when it would interrupt someone.
+    const working = !info.agentsRunning
+      ? ''
+      : ` ${info.agentsRunning === 1 ? t('One agent is working: it gets interrupted and you will have to ask it to continue.') : t('{n} agents are working: they get interrupted and you will have to ask them to continue.', { n: info.agentsRunning })}`;
     const ok = await askConfirm(
       only
-        ? { title: `¿Reiniciar Puente en ${name}?`, body: `Puente se apaga y vuelve a abrir, unos segundos. Las terminales abiertas se cierran.${working}`, confirm: 'Reiniciar Puente', danger: true }
-        : { title: `¿Actualizar Puente en ${name}?`, body: `Baja los cambios, instala lo que falte, compila y reinicia Puente. Si algo falla antes del reinicio, Puente se queda como está. Las terminales abiertas se cierran.${working}`, confirm: 'Actualizar', danger: !!info.agentsRunning },
+        ? { title: t('Restart Puente on {name}?', { name }), body: `${t('Puente shuts down and opens again; it takes a few seconds. Open terminals are closed.')}${working}`, confirm: t('Restart Puente'), danger: true }
+        : { title: t('Update Puente on {name}?', { name }), body: `${t('It pulls the changes, installs whatever is missing, builds and restarts Puente. If something fails before the restart, Puente stays as it is. Open terminals are closed.')}${working}`, confirm: t('Update'), danger: !!info.agentsRunning },
     );
     if (!ok) return;
     try {
@@ -304,36 +308,40 @@ function UpdateSection({ machine }: { machine: string }) {
         <div className="power">
           <button className="btn btn-primary" onClick={() => start('')} disabled={busy || behind === 0}>
             <ArrowDownToLine {...ICON} />
-            <span>Actualizar</span>
+            <span>{t('Update')}</span>
           </button>
           <button className="btn" onClick={() => start('restart')} disabled={busy}>
             <RotateCw {...ICON} />
-            <span>Reiniciar Puente</span>
+            <span>{t('Restart Puente')}</span>
           </button>
           <button className="btn" onClick={check} disabled={busy || checking}>
-            <span>{checking ? 'Buscando' : 'Buscar cambios'}</span>
+            <span>{checking ? tc('updates', 'Checking') : t('Check for changes')}</span>
           </button>
           <p>
             {lost
-              ? `Puente no volvió a responder. Hay que abrirlo en ${name}; lo que dijo al arrancar está en .puente/reinicio.log.`
+              ? t('Puente did not answer again. It has to be opened on {name}; what it said on startup is in {file}.', { name, file: '.puente/reinicio.log' })
               : waitingFor
-                ? 'Reiniciando Puente. Esta página se recarga sola cuando vuelva.'
+                ? t('Restarting Puente. This page reloads on its own when it is back.')
                 : info.running
-                  ? `${info.step || 'Actualizando'}…`
+                  ? `${info.step || t('Updating')}…`
                   : info.error
-                    ? `La actualización falló y Puente quedó como estaba: ${info.error}`
+                    ? t('The update failed and Puente was left as it was: {error}', { error: info.error })
                     : !info.tracked
-                      ? `En ${info.branch} (${info.commit}). Esta rama no sigue a ninguna en GitHub, así que no hay con qué comparar.`
+                      ? t('On {branch} ({commit}). This branch does not track any branch on GitHub, so there is nothing to compare with.', { branch: info.branch!, commit: info.commit! })
                       : behind
-                        ? `${behind === 1 ? 'Hay 1 cambio nuevo' : `Hay ${behind} cambios nuevos`} en ${info.branch}. Instalado: ${info.commit}.`
-                        : `Al día en ${info.branch}: ${info.commit}, ${info.subject}${info.committedAt ? ` (${fmtAgo(info.committedAt)})` : ''}.`}
+                        ? behind === 1
+                          ? t('There is 1 new change on {branch}. Installed: {commit}.', { branch: info.branch!, commit: info.commit! })
+                          : t('There are {n} new changes on {branch}. Installed: {commit}.', { n: behind, branch: info.branch!, commit: info.commit! })
+                        : info.committedAt
+                          ? t('Up to date on {branch}: {commit}, {subject} ({ago}).', { branch: info.branch!, commit: info.commit!, subject: info.subject!, ago: fmtAgo(info.committedAt) })
+                          : t('Up to date on {branch}: {commit}, {subject}.', { branch: info.branch!, commit: info.commit!, subject: info.subject! })}
           </p>
           {!busy && !info.error && behind > 0 && (
             <ul className="update-incoming">
               {info.incoming!.map((s, i) => (
                 <li key={i}>{s}</li>
               ))}
-              {behind > info.incoming!.length && <li>y {behind - info.incoming!.length} más</li>}
+              {behind > info.incoming!.length && <li>{t('and {n} more', { n: behind - info.incoming!.length })}</li>}
             </ul>
           )}
           {(info.running || info.error) && info.log.length > 0 && (
@@ -396,13 +404,13 @@ function FilesPanel() {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', `/api/files/upload?dir=${encodeURIComponent(here)}&name=${encodeURIComponent(file.name)}`);
       xhr.upload.onprogress = (e) => patch({ done: e.loaded, total: e.total || file.size });
-      xhr.onerror = () => patch({ error: 'La subida se cortó' });
+      xhr.onerror = () => patch({ error: t('The upload was cut off') });
       xhr.onload = () => {
         if (xhr.status === 200) {
           setSending((list) => list.filter((s) => s.id !== id));
           open(here);
         } else {
-          let message = 'No se pudo subir';
+          let message = t('Could not upload');
           try {
             message = JSON.parse(xhr.responseText).error || message;
           } catch {
@@ -416,7 +424,7 @@ function FilesPanel() {
   };
 
   const newFolder = async () => {
-    const name = await askText({ title: 'Nueva carpeta', label: 'Nombre', confirm: 'Crear' });
+    const name = await askText({ title: t('New folder'), label: t('Name'), confirm: t('Create') });
     if (!name) return;
     try {
       await api('/api/files/mkdir', { dir: here, name });
@@ -438,26 +446,26 @@ function FilesPanel() {
           open(typed);
         }}
       >
-        <button type="button" className="icon-btn" title="Carpeta personal" aria-label="Carpeta personal" onClick={() => open(listing?.home ?? '')}>
+        <button type="button" className="icon-btn" title={t('Home folder')} aria-label={t('Home folder')} onClick={() => open(listing?.home ?? '')}>
           <Home {...ICON} />
         </button>
-        <button type="button" className="icon-btn" title="Subir un nivel" aria-label="Subir un nivel" disabled={!listing?.parent} onClick={() => listing?.parent && open(listing.parent)}>
+        <button type="button" className="icon-btn" title={t('Up one level')} aria-label={t('Up one level')} disabled={!listing?.parent} onClick={() => listing?.parent && open(listing.parent)}>
           <CornerLeftUp {...ICON} />
         </button>
-        <input className="mono" value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} autoCapitalize="none" autoCorrect="off" aria-label="Ruta de la carpeta" placeholder={here === DRIVES ? 'Unidades de esta máquina' : ''} />
+        <input className="mono" value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} autoCapitalize="none" autoCorrect="off" aria-label={t('Folder path')} placeholder={here === DRIVES ? t("This machine's drives") : ''} />
       </form>
       <div className="files-actions">
         <button className="btn btn-sm" disabled={!inFolder} onClick={() => picker.current?.click()}>
           <Upload {...ICON} />
-          <span>Subir archivos</span>
+          <span>{t('Upload files')}</span>
         </button>
         <button className="btn btn-sm" disabled={!inFolder} onClick={newFolder}>
           <FolderPlus {...ICON} />
-          <span>Nueva carpeta</span>
+          <span>{t('New folder')}</span>
         </button>
         {hiddenCount > 0 && (
           <button className="btn btn-sm files-hidden" aria-pressed={hidden} onClick={() => setHidden((h) => !h)}>
-            {hidden ? 'Esconder ocultos' : `Ver ${hiddenCount} ocultos`}
+            {hidden ? t('Hide hidden items') : t('Show {n} hidden items', { n: hiddenCount })}
           </button>
         )}
         <input
@@ -479,7 +487,7 @@ function FilesPanel() {
               <span className="mono">{s.error ?? `${Math.round((s.done / Math.max(1, s.total)) * 100)}%`}</span>
               {s.error && (
                 <button className="btn btn-sm" onClick={() => setSending((list) => list.filter((x) => x.id !== s.id))}>
-                  Quitar
+                  {t('Remove')}
                 </button>
               )}
             </li>
@@ -501,7 +509,7 @@ function FilesPanel() {
         }}
       >
         {error && <p className="dir-empty neg">{error}</p>}
-        {!error && listing && entries.length === 0 && <p className="dir-empty">Esta carpeta está vacía</p>}
+        {!error && listing && entries.length === 0 && <p className="dir-empty">{t('This folder is empty')}</p>}
         {!error &&
           entries.map((e) =>
             e.dir ? (
@@ -511,7 +519,7 @@ function FilesPanel() {
                 <span className="file-meta mono">{e.mtime ? fmtAgo(e.mtime) : ''}</span>
               </button>
             ) : (
-              <a key={e.name} className="file" href={`/api/files/download?path=${encodeURIComponent(join(e.name))}`} download={e.name} title={`Descargar ${e.name}`}>
+              <a key={e.name} className="file" href={`/api/files/download?path=${encodeURIComponent(join(e.name))}`} download={e.name} title={t('Download {name}', { name: e.name })}>
                 <span className="row-icon">
                   <FileIcon {...ICON} />
                 </span>
@@ -523,7 +531,7 @@ function FilesPanel() {
               </a>
             ),
           )}
-        {listing?.truncated && <p className="dir-empty">Hay más elementos de los que se muestran</p>}
+        {listing?.truncated && <p className="dir-empty">{t('There are more items than the ones shown')}</p>}
       </div>
     </div>
   );

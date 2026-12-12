@@ -154,3 +154,19 @@ export async function findFolders(query, added) {
     .map(({ dir, inside }) => ({ path: dir.path, name: dir.name, git: dir.git, branch: dir.branch || '', remote: dir.remote || '', inside, added: added.has(dir.path) }));
   return { results, partial, home: os.homedir() };
 }
+
+/**
+ * Where each repository cloned from somewhere already is on this machine:
+ * "owner/name" in lower case to its folder. Of two copies of one, the one
+ * already in Puente (`added`), or else the one nearer the top.
+ */
+export async function reposByRemote(added) {
+  const { dirs } = await index(startingAt(added));
+  const out = new Map();
+  for (const d of dirs) {
+    if (!d.git || !d.remote) continue;
+    const key = d.remote.toLowerCase();
+    if (!out.has(key) || (added.has(d.path) && !added.has(out.get(key)))) out.set(key, d.path);
+  }
+  return out;
+}
