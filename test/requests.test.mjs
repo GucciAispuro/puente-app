@@ -68,7 +68,7 @@ test("A path cannot reach a folder that merely starts like the interface's", { s
       assert.doesNotMatch(r.body, /not the interface/, target);
     }
   } finally {
-    await fsp.rm(sibling, { recursive: true, force: true });
+    await fsp.rm(sibling, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 

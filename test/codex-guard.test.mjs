@@ -24,7 +24,7 @@ const BIN = (() => {
 const needsCodex = { skip: !BIN ? 'no Codex for this system in node_modules' : WIN ? 'Codex does not run the hook on Windows yet' : false, timeout: 120_000 };
 
 const made = [];
-after(() => Promise.all(made.map((d) => fsp.rm(d, { recursive: true, force: true }))));
+after(() => Promise.all(made.map((d) => fsp.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))));
 
 /**
  * A home with one project, agent A holding src/auth/**, and agent B on Codex

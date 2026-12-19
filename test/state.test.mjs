@@ -16,7 +16,7 @@ const newHome = () => {
   fs.mkdirSync(path.join(dir, '.puente'), { recursive: true });
   return dir;
 };
-after(() => Promise.all(made.map((d) => fsp.rm(d, { recursive: true, force: true }))));
+after(() => Promise.all(made.map((d) => fsp.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))));
 
 const posix = { skip: WIN ? 'Windows has no such file modes' : false };
 // As root nothing is unreadable, so the case cannot be set up.

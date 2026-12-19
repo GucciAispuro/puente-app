@@ -19,7 +19,7 @@ before(async () => {
   store = await import('../server/store.mjs');
   ch = await import('../server/channel.mjs');
 });
-after(() => fsp.rm(home, { recursive: true, force: true }));
+after(() => fsp.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const root = '/work/shop';
 const A = { id: 'A', title: 'Agent A' };

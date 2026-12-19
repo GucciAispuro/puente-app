@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 import { ROOT, WIN, openConsole, send, startPuente, tempDir } from './helpers/puente.mjs';
 
 const made = [];
-after(() => Promise.all(made.map((d) => fsp.rm(d, { recursive: true, force: true }))));
+after(() => Promise.all(made.map((d) => fsp.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))));
 const opts = { timeout: 120_000 };
 const TOKEN = 'mcp-token-for-the-test';
 

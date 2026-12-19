@@ -23,7 +23,7 @@ before(async () => {
   ({ Runtime } = await import('../server/agents.mjs'));
   ({ AntigravityRuntime } = await import('../server/antigravity.mjs'));
 });
-after(() => fsp.rm(home, { recursive: true, force: true }));
+after(() => fsp.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 // A project on disk: src/auth/a.ts and src/billing/b.ts, a link to src/auth inside it, and a link to the project from outside.
 const proj = path.join(home, 'work', 'shop');

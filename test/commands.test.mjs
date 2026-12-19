@@ -24,7 +24,7 @@ before(async () => {
   ({ Runtime } = await import('../server/agents.mjs'));
 });
 const made = [home];
-after(() => Promise.all(made.map((d) => fsp.rm(d, { recursive: true, force: true }))));
+after(() => Promise.all(made.map((d) => fsp.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))));
 
 const proj = path.join(home, 'work', 'shop');
 fs.mkdirSync(path.join(proj, 'src', 'auth'), { recursive: true });

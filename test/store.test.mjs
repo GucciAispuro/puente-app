@@ -17,7 +17,7 @@ let store;
 before(async () => {
   store = await import('../server/store.mjs');
 });
-after(() => fsp.rm(home, { recursive: true, force: true }));
+after(() => fsp.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const dir = process.env.PUENTE_HOME;
 const stateFile = path.join(dir, 'state.json');

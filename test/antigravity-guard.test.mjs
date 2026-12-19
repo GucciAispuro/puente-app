@@ -11,7 +11,7 @@ import { after, test } from 'node:test';
 import { ROOT, WIN, openConsole, startPuente, tempDir } from './helpers/puente.mjs';
 
 const made = [];
-after(() => Promise.all(made.map((d) => fsp.rm(d, { recursive: true, force: true }))));
+after(() => Promise.all(made.map((d) => fsp.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))));
 const opts = { timeout: 120_000 };
 
 /** A home with one project, agent A holding src/auth/**, and agent B on Antigravity in `mode`, whose turns follow `script`. */

@@ -20,7 +20,7 @@ before(async () => {
 });
 after(async () => {
   await puente?.stop();
-  await fsp.rm(dir, { recursive: true, force: true });
+  await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 live('A name from another tailnet is not this machine', async () => {

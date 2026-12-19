@@ -19,7 +19,7 @@ before(async () => {
   memory = await import('../server/memory.mjs');
   skills = await import('../server/skills.mjs');
 });
-after(() => fsp.rm(home, { recursive: true, force: true }));
+after(() => fsp.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const skillFile = (name, description) => `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`;
 
