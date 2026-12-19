@@ -94,6 +94,17 @@ export async function githubRepos(fresh = false) {
   return listing;
 }
 
+/**
+ * The latest state of `repo` and nothing of its history, into `dir` (which must
+ * not exist): for reading what a repository holds, not for working in it.
+ */
+export async function shallowClone(repo, dir) {
+  const slug = repoSlug(repo);
+  if (!slug) return { error: t('That is not a GitHub repository. Write it as owner/name.') };
+  const r = await gh(['repo', 'clone', slug, dir, '--', '--depth', '1', '--quiet'], { timeout: 5 * 60_000 });
+  return r.ok ? { slug } : { error: r.timedOut ? t('GitHub took too long to answer') : reason(r, t('Could not clone')) };
+}
+
 const cloning = new Set();
 
 /**

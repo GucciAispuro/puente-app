@@ -93,13 +93,16 @@ export const CODEX_MODES: { value: string; label: string; hint: string }[] = [
 
 export const CODEX_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 
-/** What an Antigravity agent does without asking. The last one is Puente's: it answers yes to everything Antigravity asks. */
+/**
+ * What an Antigravity agent does without asking you. Antigravity itself always runs in the mode that asks, so that
+ * Puente sees every edit first and can stop one to a file another agent holds; these say how Puente answers for you.
+ */
 export const AGY_MODES: { value: string; label: string; hint: string }[] = [
   { value: 'default', label: t('Ask permission'), hint: t('Asks before editing or running anything') },
-  { value: 'accept-edits', label: t('Accept edits'), hint: t('Edits project files without asking') },
-  { value: 'auto', label: t('Automatic'), hint: t('Edits and runs safe commands; asks before anything irreversible') },
+  { value: 'accept-edits', label: t('Accept edits'), hint: t('Edits project files without asking; asks before running a command') },
+  { value: 'auto', label: t('Automatic'), hint: t("The same as Accept edits here: Puente asks before every command, which is stricter than Antigravity's own automatic mode") },
   { value: 'plan', label: t('Plan'), hint: t('Plans carefully before acting') },
-  { value: 'bypass', label: t('Bypass permissions'), hint: t('Edits and runs everything without asking you') },
+  { value: 'bypass', label: t('Bypass permissions'), hint: t('Edits and runs everything without asking you, except files another agent holds') },
 ];
 
 /**

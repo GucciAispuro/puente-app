@@ -130,6 +130,20 @@ async function client(extra = {}) {
 }
 
 import { codexUsd } from './prices.mjs';
+import { codexGuard } from './codex-guard.mjs';
+
+/**
+ * What a Codex started for this agent needs so that it asks Puente before it
+ * changes a file: { guarded, overrides, env, why }. `rt` is the agent it works
+ * for. Without a server to ask, or with a Codex that will not run the hook, it
+ * is not guarded and `why` says so.
+ */
+async function guardFor(rt, cwd) {
+  const link = rt?.hub?.bridge?.(rt);
+  const bin = codexBin();
+  if (!link || !bin) return { guarded: false, why: 'Puente has no way to be asked from this Codex', overrides: [], env: {} };
+  return codexGuard({ bin, cwd, url: `${link.url}/guard`, token: link.token });
+}
 import { recordUsage } from './usage.mjs';
 
 /** One turn's usage as the ledger wants it: Codex counts the cached tokens inside the input ones. */
@@ -145,9 +159,12 @@ const spent = (usage) => (usage?.input_tokens || 0) + (usage?.output_tokens || 0
  * `allowEdits`. Resolves with its final answer, the files it changed and the
  * tokens it used.
  */
-export async function consultCodex({ cwd, prompt, allowEdits, threadId, model, effort }) {
+export async function consultCodex({ cwd, prompt, allowEdits, threadId, model, effort, forRuntime }) {
   if (!prompt.trim()) throw new Error('empty prompt');
-  const codex = await client();
+  // A task that may edit goes with the same question before each change as a Codex agent's own turn.
+  const guard = allowEdits && forRuntime ? await guardFor(forRuntime, cwd) : null;
+  if (guard && !guard.guarded) forRuntime.note?.(t('This Codex cannot be stopped before it changes a file another agent holds ({why}). Puente will still say so afterwards.', { why: guard.why }), 'error');
+  const codex = await client(guard?.guarded ? { configOverrides: guard.overrides, env: { ...process.env, ...guard.env } } : {});
   const picked = resolveCodexModel(model);
   const options = {
     workingDirectory: cwd,
@@ -160,6 +177,8 @@ export async function consultCodex({ cwd, prompt, allowEdits, threadId, model, e
   const thread = threadId ? codex.resumeThread(threadId, options) : codex.startThread(options);
   const turn = await thread.run(prompt);
   const files = [...new Set(turn.items.filter((i) => i.type === 'file_change' && i.status !== 'failed').flatMap((i) => i.changes.map((c) => c.path)))];
+  // What it changed is recorded for the agent that asked, and said on the channel when the file was someone else's.
+  if (forRuntime) for (const file of files) forRuntime.hub.touched?.(forRuntime, file);
   const ran = picked || codexDefaultModel();
   const usd = codexUsd(ran, turn.usage);
   return { text: turn.finalResponse || '', threadId: thread.id, files, tokens: spent(turn.usage), usd, model: ran, usage: ledger(ran, turn.usage, usd) };
@@ -175,6 +194,8 @@ export class CodexRuntime {
     this.byCodexId = new Map(); // Codex item id → transcript item
     this.pending = new Map(); // always empty: Codex does not ask
     this.held = new Set(); // files in this agent's hands during the current turn
+    this.asked = new Set(); // what the hook asked about in the current turn
+    this.hookSeen = 0; // when Codex's hook last asked anything for this agent
     this.reported = new Set(); // file changes already told to the server
     this.queue = [];
     this.running = false;
@@ -201,6 +222,28 @@ export class CodexRuntime {
     this.agent.updatedAt = Date.now();
     save();
     this.hub.agentChanged(this);
+  }
+
+  /**
+   * Whether this agent's Codex asks Puente before changing a file. When it
+   * does not, the agent carries the reason, shown on it and on the board, and
+   * a note goes into the conversation the first time.
+   */
+  setGuarded(guard) {
+    const a = this.agent;
+    if (guard.guarded) {
+      if (a.unguarded) {
+        delete a.unguarded;
+        this.changed();
+      }
+      return;
+    }
+    const first = a.unguarded !== guard.why;
+    a.unguarded = guard.why;
+    if (first) {
+      this.note(t('This Codex cannot be stopped before it changes a file another agent holds ({why}). Puente will still say so afterwards.', { why: guard.why }), 'error');
+      this.changed();
+    }
   }
 
   loadItems() {
@@ -275,7 +318,16 @@ export class CodexRuntime {
       // When the server offers it, Codex gets a way to ask Claude Code for a second opinion.
       // Its one tool only reads, and nobody could answer an approval prompt here, so it is approved in advance.
       const link = this.hub.bridge?.(this);
-      const codex = await client(link ? { config: { mcp_servers: { puente: { url: link.url, bearer_token_env_var: 'PUENTE_BRIDGE_TOKEN', tool_timeout_sec: 1800, default_tools_approval_mode: 'approve' } } }, env: { ...process.env, PUENTE_BRIDGE_TOKEN: link.token } } : {});
+      // Before each change Codex asks Puente whether another agent holds the file. If this Codex cannot be made to ask, the person is told instead of being shown a block that is not there.
+      const guard = await guardFor(this, cwd);
+      this.setGuarded(guard);
+      this.asked = new Set();
+      this.hookSeen = 0;
+      const codex = await client({
+        ...(link ? { config: { mcp_servers: { puente: { url: link.url, bearer_token_env_var: 'PUENTE_BRIDGE_TOKEN', tool_timeout_sec: 1800, default_tools_approval_mode: 'approve' } } } } : {}),
+        ...(guard.guarded ? { configOverrides: guard.overrides } : {}),
+        ...(link || guard.guarded ? { env: { ...process.env, ...(link ? { PUENTE_BRIDGE_TOKEN: link.token } : {}), ...guard.env } } : {}),
+      });
       const options = {
         workingDirectory: cwd,
         skipGitRepoCheck: true,
@@ -427,9 +479,11 @@ export class CodexRuntime {
         (item.changes || []).forEach((change, i) => {
           const file = relative(change.path);
           if (this.turn && item.status !== 'failed' && this.turn.files.size < 60) this.turn.files.add(file);
-          // Codex cannot be stopped before an edit: the server hears about it afterwards, once.
+          // Whatever the hook did or did not stop, the server hears of each change afterwards, once.
           if (item.status === 'completed' && !this.reported.has(`${item.id}:${i}`)) {
             this.reported.add(`${item.id}:${i}`);
+            // A change nobody asked about means the hook did not run for it: the block cannot be counted on.
+            if (!this.agent.unguarded && !this.hookSeen) this.setGuarded({ guarded: false, why: 'a file was changed without Codex asking first' });
             this.hub.touched?.(this, change.path);
           }
           upsert(`${item.id}:${i}`, { kind: 'tool', toolUseId: `${item.id}:${i}`, name: change.kind === 'add' ? 'Write' : change.kind === 'delete' ? 'Delete' : 'Edit', input: { file_path: change.path } }, { status: settle(item.status) });

@@ -91,6 +91,16 @@ export default {
   '{n} terminals are already open. Close one': 'Ya hay {n} terminales abiertas. Cierra alguna',
   'Could not open {name}: {error}': 'No se pudo abrir {name}: {error}',
 
+  // claude-login.mjs
+  'Claude Code is not installed on this machine.': 'Claude Code no está instalado en esta máquina.',
+  'Could not start Claude Code.': 'No se pudo abrir Claude Code.',
+  'That code was not accepted. Start again to get a new one.': 'Ese código no fue aceptado. Empieza de nuevo para obtener otro.',
+  'The sign-in closed without confirmation. Start again.': 'El inicio de sesión se cerró sin confirmación. Empieza de nuevo.',
+  'The sign-in took too long. Start again.': 'El inicio de sesión tardó demasiado. Empieza de nuevo.',
+  'Claude Code did not give a sign-in page. Sign in with "claude auth login" in a terminal on this machine.': 'Claude Code no dio una página de inicio de sesión. Inicia sesión con "claude auth login" en una terminal de esta máquina.',
+  'That does not look like a sign-in code.': 'Eso no parece un código de inicio de sesión.',
+  'No sign-in is waiting. Start again.': 'No hay un inicio de sesión en espera. Empieza de nuevo.',
+
   // subscriptions.mjs
   'Unknown provider.': 'Proveedor desconocido.',
   'A sign-in is already in progress.': 'Ya hay un inicio de sesión en curso.',
@@ -112,4 +122,26 @@ export default {
   'A folder "{name}" already exists there': 'Ya existe una carpeta «{name}» ahí',
   'Cloning took more than fifteen minutes and was cancelled': 'Clonar tardó más de quince minutos y se canceló',
   'Could not clone': 'No se pudo clonar',
+
+  // memory.mjs, skills.mjs
+  'GitHub took too long to answer': 'GitHub tardó demasiado en contestar',
+  'That project no longer exists': 'Ese proyecto ya no existe',
+  'Could not do that on this machine: {why}': 'No se pudo hacer eso en esta máquina: {why}',
+  'That is too long: keep it under {n} characters': 'Es demasiado largo: déjalo en menos de {n} caracteres',
+  'That file is not one Puente shows': 'Ese archivo no es de los que Puente muestra',
+  'That file is too large to open here': 'Ese archivo es demasiado grande para abrirlo aquí',
+  'That is too long to save from here': 'Es demasiado largo para guardarlo desde aquí',
+  'The file changed while you were editing it. Open it again to see what is there now.': 'El archivo cambió mientras lo editabas. Ábrelo otra vez para ver lo que hay ahora.',
+  'Only a note can be removed from here': 'Desde aquí solo se puede quitar una nota',
+  'That is not the name of a skill': 'Ese no es el nombre de una skill',
+  'That skill is no longer on this machine': 'Esa skill ya no está en esta máquina',
+  'Unknown engine': 'Motor desconocido',
+  'A skill cannot be left empty': 'Una skill no puede quedar vacía',
+  'Name it with letters, numbers and dashes, such as weekly-report': 'Ponle un nombre con letras, números y guiones, como reporte-semanal',
+  'Say when the skill is to be used: agents decide by that line': 'Di cuándo se usa la skill: los agentes deciden por esa línea',
+  'There is already a skill called {name}': 'Ya hay una skill que se llama {name}',
+  'Write the repository as owner/name, or paste its address on GitHub': 'Escribe el repositorio como dueño/nombre, o pega su dirección en GitHub',
+  'That folder is not in the repository': 'Esa carpeta no está en el repositorio',
+  'No skill was found there: a skill is a folder with a SKILL.md file': 'Ahí no se encontró ninguna skill: una skill es una carpeta con un archivo SKILL.md',
+  'None of those skills is in the repository': 'Ninguna de esas skills está en el repositorio',
 };

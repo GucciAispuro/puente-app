@@ -16,6 +16,7 @@ import { codexStatus, consultCodex, codexModels, codexDefaultModel } from './cod
 import { recordUsage, recordClaude } from './usage.mjs';
 import { CHANNEL_TOOLS, CHANNEL_TOOL_NAMES, channelActions } from './channel.mjs';
 import { CREW_TOOLS, CREW_TOOL_NAMES, crewCall } from './crew.mjs';
+import { REASONS, checkAll, patchTargets } from './guard.mjs';
 
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s);
 
@@ -84,7 +85,8 @@ function codexTool(rt) {
         },
         async (args) => {
           try {
-            const r = await consultCodex({ cwd: rt.cwd(), prompt: String(args.prompt || ''), allowEdits: !!args.allow_edits, threadId: rt.agent.codexThread, model: args.model, effort: args.effort });
+            // The Codex that does it asks Puente before each change, in the name of this agent: what others hold stays held.
+            const r = await consultCodex({ cwd: rt.cwd(), prompt: String(args.prompt || ''), allowEdits: !!args.allow_edits, threadId: rt.agent.codexThread, model: args.model, effort: args.effort, forRuntime: rt });
             rt.agent.codexThread = r.threadId || rt.agent.codexThread;
             rt.agent.codexTokens = (rt.agent.codexTokens || 0) + r.tokens;
             rt.agent.codexUsd = (rt.agent.codexUsd || 0) + r.usd;
@@ -150,6 +152,88 @@ const CLAUDE_TOOL = {
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 };
 
+const bearerOk = (req) => {
+  const given = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '')?.[1] || '';
+  return given.length === BRIDGE_TOKEN.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(BRIDGE_TOKEN));
+};
+
+/**
+ * What a tool call would change, as paths: the files of a patch, whatever
+ * form the engine hands it in. Null when the call changes no file that can be
+ * named, which is not this check's business.
+ */
+export function targetsOf(call) {
+  const input = call?.tool_input;
+  const texts = [];
+  if (typeof input === 'string') texts.push(input);
+  else if (input && typeof input === 'object') {
+    for (const value of [input.command, input.patch, input.input]) {
+      if (typeof value === 'string') texts.push(value);
+      else if (Array.isArray(value)) texts.push(value.filter((v) => typeof v === 'string').join('\n'));
+    }
+  }
+  for (const text of texts) {
+    const files = patchTargets(text);
+    if (files) return files;
+  }
+  return null;
+}
+
+/** The command line of a tool call that runs one, however the engine hands it: a string, or the list of arguments of a shell. */
+export function commandOf(call) {
+  const value = call?.tool_input?.command ?? call?.tool_input?.cmd;
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) return '';
+  // ["bash", "-lc", "the command"]: the last word is the command line itself.
+  if (value.length >= 3 && /^(.*\/)?(ba|z|da|k)?sh$/.test(value[0]) && /^-[a-z]*c$/.test(value[1])) return value.slice(2).join(' ');
+  return value.map((v) => (/[\s'"$`\\|&;<>*?]/.test(v) ? `'${v.replace(/'/g, `'\\''`)}'` : v)).join(' ');
+}
+
+/**
+ * The question Codex's hook asks before a tool runs: may this agent do this?
+ * `rt` is the agent the Codex process works for, which for a task handed over
+ * by Claude Code is the Claude Code agent. Answers { allow } or { allow:
+ * false, reason }. The hook treats anything else, and any failure, as a no.
+ */
+export async function handleGuard(req, res, rt) {
+  const send = (code, body) => {
+    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(body));
+  };
+  if (!bearerOk(req) || !rt) return send(401, { error: 'unauthorized' });
+  if (req.method !== 'POST') return send(405, { error: 'method' });
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 8 << 20) return send(413, { error: 'too large' });
+  }
+  let call;
+  try {
+    call = JSON.parse(body);
+  } catch {
+    return send(400, { error: 'not json' });
+  }
+  // The hook is alive for this agent: without this, a change that arrives unasked means the hook never ran.
+  rt.hookSeen = Date.now();
+  let why = null;
+  try {
+    const files = targetsOf(call);
+    const cwd = typeof call.cwd === 'string' && call.cwd ? call.cwd : rt.cwd();
+    if (files) {
+      for (const file of files) rt.asked?.add(String(file));
+      why = checkAll(files, cwd, (file) => rt.hub.guard(rt, file));
+    } else {
+      // Not a patch: a command, which is refused when it plainly writes to a held path.
+      const command = commandOf(call);
+      if (command) why = rt.hub.guardCommand?.(rt, command, cwd) || null;
+    }
+  } catch (err) {
+    console.error(`[${rt.agent?.id}] guard question failed`, err);
+    why = REASONS.failed(err?.message || String(err));
+  }
+  return send(200, why ? { allow: false, reason: why } : { allow: true });
+}
+
 /**
  * The MCP endpoint a Codex agent started by Puente is pointed at. `rt` is that
  * agent's runtime. Plain JSON answers, like Puente's public MCP server.
@@ -159,9 +243,7 @@ export async function handleBridge(req, res, rt) {
     res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(body === undefined ? '' : JSON.stringify(body));
   };
-  const given = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '')?.[1] || '';
-  const ok = given.length === BRIDGE_TOKEN.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(BRIDGE_TOKEN));
-  if (!ok || !rt) return send(401, { error: 'unauthorized' });
+  if (!bearerOk(req) || !rt) return send(401, { error: 'unauthorized' });
   if (req.method === 'GET') return send(405, { error: 'no stream' });
   if (req.method !== 'POST') return send(200, {});
   let body = '';
@@ -174,15 +256,18 @@ export async function handleBridge(req, res, rt) {
   }
   if (msg.id === undefined) return send(202);
   const reply = (result) => send(200, { jsonrpc: '2.0', id: msg.id, result });
+  // Antigravity gets the project's channel and nothing else: the other tools are Codex's, tested with it.
+  const channelOnly = rt.agent.engine === 'antigravity';
   switch (msg.method) {
     case 'initialize':
       return reply({ protocolVersion: msg.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'puente', version: '0.1.0' } });
     case 'ping':
       return reply({});
     case 'tools/list':
-      return reply({ tools: [CLAUDE_TOOL, ...[...CHANNEL_TOOLS, ...CREW_TOOLS].map((t) => ({ name: t.name, description: t.description, inputSchema: { type: 'object', properties: t.properties, required: t.required, additionalProperties: false } }))] });
+      return reply({ tools: [...(channelOnly ? [] : [CLAUDE_TOOL]), ...[...CHANNEL_TOOLS, ...(channelOnly ? [] : CREW_TOOLS)].map((t) => ({ name: t.name, description: t.description, inputSchema: { type: 'object', properties: t.properties, required: t.required, additionalProperties: false } }))] });
     case 'tools/call': {
       if (CHANNEL_TOOL_NAMES.includes(msg.params?.name)) return reply(channelCall(rt, msg.params.name, msg.params.arguments));
+      if (channelOnly) return reply({ content: [{ type: 'text', text: 'Unknown tool.' }], isError: true });
       if (CREW_TOOL_NAMES.includes(msg.params?.name)) return reply(await crewCall(rt, msg.params.name, msg.params.arguments || {}));
       if (msg.params?.name !== 'claude') return reply({ content: [{ type: 'text', text: 'Unknown tool.' }], isError: true });
       const prompt = String(msg.params?.arguments?.prompt || '').trim();

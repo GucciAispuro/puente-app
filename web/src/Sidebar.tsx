@@ -1,13 +1,13 @@
 // Navigation: workspace switcher, projects and their agents.
 import { useEffect } from 'react';
-import { Bell, BellOff, ChevronRight, Pin, PinOff, ChevronsUpDown, Code, FileDiff, FolderOpen, FolderPlus, GitBranch, Building2, ChartColumn, History, Laptop, LayoutGrid, MessagesSquare, MonitorCog, Moon, Plug, MoreHorizontal, Pencil, Plus, RadioTower, RefreshCw, Search, SquareTerminal, Sun, Trash2, ArrowRightLeft, GitFork, UserRound, Volume2 } from 'lucide-react';
+import { Bell, BellOff, ChevronRight, Pin, PinOff, ChevronsUpDown, Code, FileDiff, FolderOpen, FolderPlus, GitBranch, Building2, ChartColumn, History, Laptop, LayoutGrid, MessagesSquare, MonitorCog, Moon, Plug, MoreHorizontal, Pencil, Plus, RadioTower, RefreshCw, Search, SquareTerminal, Sun, Trash2, ArrowRightLeft, GitFork, UserRound, Volume2, Brain } from 'lucide-react';
 import './brand.css';
 import { BotAvatar } from './BotAvatar';
 import { useMicroItems } from './micro';
 import { Menu, askConfirm, askText, type MenuItem } from './ui';
 import { LANGS, lang, setLang, t, tc } from './i18n';
 import { fmtCost, fmtCostBrief, fmtTokensBrief, ownUsd, planUse } from './format';
-import { api, cmd, framed, get, hostHint, isLocal, loadHosts, loadOthers, openExternal, openMachine, openOffice, openUsage, openModal, selectAgent, selectWorkspace, set, toast, toggleNotify, useStore, visitHost, type Agent, type Project, openBoard, isDesktopApp, MAC_SOUNDS, playSound } from './store';
+import { api, cmd, framed, get, hostHint, isLocal, loadHosts, loadOthers, openExternal, openMachine, openMemory, openOffice, openUsage, openModal, selectAgent, selectWorkspace, set, toast, toggleNotify, useStore, visitHost, type Agent, type Project, openBoard, isDesktopApp, MAC_SOUNDS, playSound } from './store';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
 
@@ -187,7 +187,7 @@ export function Sidebar() {
         <kbd>{navigator.platform.startsWith('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
       </button>
 
-      <button className={`row ${agentId === null && section !== 'machine' && section !== 'office' && section !== 'usage' ? 'active' : ''}`} onClick={() => selectAgent(null)}>
+      <button className={`row ${agentId === null && section !== 'machine' && section !== 'office' && section !== 'usage' && section !== 'memory' ? 'active' : ''}`} onClick={() => selectAgent(null)}>
         <span className="row-icon">
           <LayoutGrid {...ICON} />
         </span>
@@ -207,6 +207,13 @@ export function Sidebar() {
           <ChartColumn {...ICON} />
         </span>
         <span className="row-label">{t('Usage')}</span>
+      </button>
+
+      <button className={`row ${agentId === null && section === 'memory' ? 'active' : ''}`} onClick={openMemory}>
+        <span className="row-icon">
+          <Brain {...ICON} />
+        </span>
+        <span className="row-label">{t('Memory')}</span>
       </button>
 
       <button className={`row ${agentId === null && section === 'machine' ? 'active' : ''}`} onClick={openMachine}>

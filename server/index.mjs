@@ -9,27 +9,32 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { db, save, flush, uid, HOME, deleteTranscript } from './store.mjs';
+import { db, save, flush, uid, HOME, deleteTranscript, storeNotices, onStoreNotice } from './store.mjs';
 import { randomAvatar, upgradeAvatars } from './avatars.mjs';
 import { Runtime, sessionsFor, importSession } from './agents.mjs';
 import { CodexRuntime, codexStatus, CODEX_MODES, CODEX_DEFAULT_MODE } from './codex.mjs';
 import { AntigravityRuntime, agyStatus, onAgyChange, AGY_MODES, AGY_DEFAULT_MODE } from './antigravity.mjs';
-import { toolsFor, handleBridge, BRIDGE_TOKEN } from './bridge.mjs';
+import { toolsFor, handleBridge, handleGuard, BRIDGE_TOKEN } from './bridge.mjs';
 import { CREW_LIMITS } from './crew.mjs';
 import { LEGACY_USD_PER_TOKEN, LEGACY_GEMINI_USD_PER_TOKEN } from './prices.mjs';
-import { onChannelChange, channelView, channelViews, briefFor, holderOf, claimsOf, relPath, postToChannel, release, forgetAgent, deleteChannel, noteCollision, noteBlocked } from './channel.mjs';
-import { remoteStatus, setRemote, tailnetHosts, frameAncestors, changes, recentFolders, openOnHost, saveImages, saveFiles, uploadPath } from './extras.mjs';
+import { onChannelChange, channelView, channelViews, briefFor, claimsOf, postToChannel, release, forgetAgent, deleteChannel, noteCollision, noteBlocked, covers } from './channel.mjs';
+import { checkCommand, checkEdit, locate, REASONS } from './guard.mjs';
+import { createAccess, startupRefusal } from './access.mjs';
+import { remoteStatus, setRemote, tailnetHosts, tailnetIdentity, frameAncestors, changes, recentFolders, openOnHost, saveImages, saveFiles, uploadPath } from './extras.mjs';
 import { findFolders, reposByRemote } from './find.mjs';
 import { githubRepos, cloneRepo } from './github.mjs';
+import { rulesOf, saveRules, rulesKey, standingNote, listMemory, readMemory, writeMemory, deleteMemory } from './memory.mjs';
+import { listSkills, readSkill, writeSkill, connectSkill, createSkill, removeSkill, installSkills } from './skills.mjs';
 import { logTurn, readHistory, deleteHistory, REPO_LOG } from './history.mjs';
 import { readUsage } from './usage.mjs';
-import { subscriptionStatus } from './subscriptions.mjs';
+import { forgetSubscriptionStatus, subscriptionStatus } from './subscriptions.mjs';
+import { claudeLogin } from './claude-login.mjs';
 import { pushKey, subscribe, unsubscribe, notify, deviceCount, pushLog } from './push.mjs';
 import { machineStatus, topProcesses, power } from './machine.mjs';
 import { updateStatus, startUpdate } from './update.mjs';
 import { terminalSupport, listTerminals, openTerminal, attachTerminal, detachTerminal, writeTerminal, resizeTerminal, killTerminal, killAllTerminals } from './terminal.mjs';
 import { listFiles, listError, sendFile, receiveFile, makeFolder } from './files.mjs';
-import { screenStatus, savePassword, bridge } from './screen.mjs';
+import { screenStatus, savePassword, savedPassword, bridge } from './screen.mjs';
 import { handleMcp, mcpConfig, mcpEnable, mcpRotate, mcpActivity } from './mcp.mjs';
 import { handleGlasses, glassesTools, GLASSES_FREE, GLASSES_PATH, GLASSES_MODELS, GLASSES_NOTE } from './glasses.mjs';
 import { startMicroFor } from './micro/start.mjs';
@@ -46,24 +51,21 @@ const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist
 if (upgradeAvatars(db.agents)) save();
 
 // ---- access control --------------------------------------------------------
-// The console can run commands on this machine, so it only answers to hosts
-// that belong to it: localhost, this machine's names and its tailnet addresses.
+// The console can run commands on this machine, so it only answers to names
+// that are this machine's own and takes orders only from a page it served.
+// The rules are in access.mjs.
 
-const extraHosts = (process.env.PUENTE_ALLOWED_HOSTS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const machine = os.hostname().toLowerCase();
-
-function hostAllowed(hostHeader) {
-  if (!hostHeader) return false;
-  let host = hostHeader.toLowerCase();
-  if (host.startsWith('[')) host = host.slice(1, host.indexOf(']'));
-  else host = host.replace(/:\d+$/, '');
-  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
-  if (host === machine || host === machine.split('.')[0] || host === HOST.toLowerCase()) return true;
-  if (host.endsWith('.ts.net')) return true;
-  const m = host.match(/^100\.(\d+)\.\d+\.\d+$/); // tailnet range 100.64.0.0/10
-  if (m && Number(m[1]) >= 64 && Number(m[1]) <= 127) return true;
-  return extraHosts.includes(host);
-}
+const access = createAccess({
+  hostname: machine,
+  bindHost: HOST,
+  extraHosts: (process.env.PUENTE_ALLOWED_HOSTS || '').split(','),
+  // Set by scripts/dev.mjs: the page then comes from Vite's own port.
+  devOrigin: process.env.PUENTE_DEV_ORIGIN || '',
+  identity: tailnetIdentity,
+  ...(process.env.PUENTE_TAILNET_RETRY_MS !== undefined ? { retryMs: Number(process.env.PUENTE_TAILNET_RETRY_MS) } : {}),
+});
+const hostAllowed = (hostHeader) => access.hostAllowed(hostHeader);
 
 /** Compared by digest, so neither the length nor the first wrong character shows in the time it takes. */
 function sameToken(given) {
@@ -130,6 +132,8 @@ const meta = () => ({
   engines: { codex: codexStatus(), antigravity: agyStatus() },
   micro: micro.status(),
 });
+// A file of the saved state that was damaged: every open window is told, as it happens.
+onStoreNotice(() => broadcast({ t: 'notices', notices: storeNotices() }));
 const broadcastMeta = () => {
   broadcast({ t: 'meta', ...meta() });
   microChanged();
@@ -205,7 +209,10 @@ const hub = {
     // Until the agent has named its conversation, each message reminds it to.
     // Antigravity names its conversations on its own, and has no set_title tool to do it with.
     const naming = a.titleLocked || a.selfTitled || a.engine === 'antigravity' ? '' : '<puente-note>This note comes from Puente, not from the user. Name this conversation with the set_title tool as soon as you understand the task: 3 to 6 words, in the language the user writes in.</puente-note>';
-    return [a.via === 'glasses' ? t(GLASSES_NOTE) : '', naming, handoffNote(rt), briefFor(a.projectId, a, hub.peers(rt), a.engine !== 'antigravity')].filter(Boolean).join('\n\n');
+    // The user's standing instructions go once, and again when they change.
+    const rules = standingNote(rulesKey(db.projects.find((p) => p.id === a.projectId)), rt.rulesSeen);
+    rt.rulesSeen = rules.mark;
+    return [a.via === 'glasses' ? t(GLASSES_NOTE) : '', rules.note, naming, handoffNote(rt), briefFor(a.projectId, a, hub.peers(rt), a.engine !== 'antigravity' || !!rt.channelTools)].filter(Boolean).join('\n\n');
   },
   crew: {
     setTitle(rt, title) {
@@ -296,30 +303,55 @@ const hub = {
    * the same folder cannot edit it at the same time.
    */
   guard(rt, file) {
-    const root = rt.cwd();
-    const mine = rt.agent.projectId;
-    const k = holderOf(mine, rt.agent.id, root, file);
-    if (k) noteBlocked(mine, rt.agent, relPath(root, file), { id: k.agentId, title: k.name }, 'claim');
-    if (k) return `Blocked by Puente: this file is held by agent "${k.name || k.agentId}" for "${k.what}". Do not change it by any other means either. Tell the user, or ask that agent with channel_post, and wait until it is released.`;
-    const key = relPath(root, file)?.toLowerCase();
-    if (key == null) return null;
-    for (const other of runtimes.values()) {
-      if (other !== rt && other.running && other.agent.projectId === mine && other.cwd() === root && other.held?.has(key)) {
-        noteBlocked(mine, rt.agent, relPath(root, file), other.agent, 'busy');
-        return `Blocked by Puente: agent "${other.agent.title}" is changing this same file right now, in this same folder. Wait for it to finish its turn or work on something else, and tell the user.`;
+    // The decision is in guard.mjs, the same for every engine. Whatever goes wrong while asking refuses the change.
+    try {
+      const root = rt.cwd();
+      const mine = rt.agent.projectId;
+      const busy = [];
+      for (const other of runtimes.values()) {
+        if (other !== rt && other.running && other.agent.projectId === mine && other.cwd() === root) for (const rel of other.held || []) busy.push({ rel, title: other.agent.title, id: other.agent.id });
       }
+      const verdict = checkEdit({ root, file, agentId: rt.agent.id, claims: claimsOf(mine), busy });
+      if (verdict.allow) {
+        if (verdict.where === 'inside') rt.held.add(verdict.rel.toLowerCase());
+        return null;
+      }
+      if (verdict.holder) noteBlocked(mine, rt.agent, verdict.rel, verdict.holder, verdict.kind);
+      return verdict.reason;
+    } catch (err) {
+      console.error(`[${rt.agent?.id}] edit guard failed`, err);
+      return REASONS.failed(err?.message || String(err));
     }
-    rt.held.add(key);
-    return null;
+  },
+  /**
+   * Why this agent may not run this command, or null: it plainly writes to a
+   * path another agent holds. `where` is the folder the command starts in.
+   * Reading is never refused, and what a shell would have to work out is not
+   * guessed at; guard.mjs says what is recognised.
+   */
+  guardCommand(rt, command, where) {
+    try {
+      const mine = rt.agent.projectId;
+      const verdict = checkCommand({ root: rt.cwd(), where: where || rt.cwd(), command: String(command || ''), agentId: rt.agent.id, claims: claimsOf(mine) });
+      if (verdict.allow) return null;
+      noteBlocked(mine, rt.agent, verdict.file, verdict.holder, 'claim');
+      return verdict.reason;
+    } catch (err) {
+      console.error(`[${rt.agent?.id}] command guard failed`, err);
+      return REASONS.failed(err?.message || String(err));
+    }
   },
   /** A change by an engine that cannot be stopped first: remember it, and say so on the channel when the file was someone else's. */
   touched(rt, file) {
-    const root = rt.cwd();
-    const rel = relPath(root, file);
-    if (rel == null) return;
-    rt.held.add(rel.toLowerCase());
-    const k = holderOf(rt.agent.projectId, rt.agent.id, root, file);
-    if (k) noteCollision(rt.agent.projectId, rt.agent, rel, k);
+    try {
+      const at = locate(rt.cwd(), file);
+      if (at.where !== 'inside') return;
+      rt.held.add(at.rel.toLowerCase());
+      const k = claimsOf(rt.agent.projectId).find((c) => c.agentId !== rt.agent.id && c.paths.some((p) => covers(p, at.rel)));
+      if (k) noteCollision(rt.agent.projectId, rt.agent, at.rel, k);
+    } catch (err) {
+      console.error(`[${rt.agent?.id}] could not record a change`, err);
+    }
   },
   bridge: (rt) => ({ url: `http://127.0.0.1:${PORT}/bridge/${rt.agent.id}`, token: BRIDGE_TOKEN }),
   agentChanged: (rt) => {
@@ -1091,13 +1123,8 @@ async function listDirs(dir) {
   return { path: dir, parent: parent === dir ? null : parent, isGit, dirs: withGit, home: os.homedir() };
 }
 
-function sameOrigin(req) {
-  try {
-    return hostAllowed(new URL(req.headers.origin).host);
-  } catch {
-    return false;
-  }
-}
+/** Did this request come from a page this Puente served? */
+const sameOrigin = (req) => access.sameOrigin(req.headers.origin, req.headers.host);
 
 function readBody(req, limit = 1 << 20) {
   return new Promise((resolve, reject) => {
@@ -1105,14 +1132,14 @@ function readBody(req, limit = 1 << 20) {
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > limit) reject(new Error(t('Request body too large')));
+      if (size > limit) reject(new BadRequest(t('Request body too large'), 413));
       else chunks.push(c);
     });
     req.on('end', () => {
       try {
         resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {});
       } catch {
-        reject(new Error(t('Invalid JSON')));
+        reject(new BadRequest(t('Invalid JSON')));
       }
     });
     req.on('error', reject);
@@ -1132,6 +1159,23 @@ async function api(req, res, url) {
     const { changed, ...status } = await subscriptionStatus();
     if (changed) broadcastMeta();
     return json(res, 200, status), true;
+  }
+  // Signing in to Claude Code again: start it, hand it the code from the page, or drop it.
+  if (route === 'POST /api/claude/login' || route === 'POST /api/claude/login/code' || route === 'DELETE /api/claude/login') {
+    try {
+      let answer = { state: 'idle' };
+      if (req.method === 'DELETE') claudeLogin.cancel();
+      else if (url.pathname.endsWith('/code')) answer = await claudeLogin.code((await readBody(req))?.code);
+      else {
+        if ((await readBody(req))?.restart) claudeLogin.cancel();
+        answer = await claudeLogin.start();
+      }
+      forgetSubscriptionStatus();
+      return json(res, 200, answer), true;
+    } catch (error) {
+      if (error instanceof BadRequest) throw error;
+      return json(res, 400, { error: error.message }), true;
+    }
   }
   if (route === 'GET /api/remote') return json(res, 200, { ...(await remoteStatus(PORT)), port: PORT }), true;
   if (route === 'POST /api/remote') {
@@ -1234,6 +1278,7 @@ async function api(req, res, url) {
     return json(res, error ? 400 : 200, error ? { error } : { ok: true }), true;
   }
   if (route === 'GET /api/screen') return json(res, 200, await screenStatus()), true;
+  if (route === 'POST /api/screen/credentials') return json(res, 200, { password: savedPassword() }), true;
   if (route === 'POST /api/screen/password') {
     const body = await readBody(req);
     savePassword(body.password);
@@ -1285,6 +1330,31 @@ async function api(req, res, url) {
     broadcastMeta();
     refreshGit(project);
     return json(res, 200, { projectId: project.id, agentId: agent.id, path: dir, warning }), true;
+  }
+  if (url.pathname.startsWith('/api/memory') || url.pathname.startsWith('/api/skills')) {
+    // What the agents are told before any message, and the skills within their reach.
+    const body = req.method === 'POST' ? await readBody(req) : {};
+    const projectId = String((req.method === 'POST' ? body.projectId : url.searchParams.get('projectId')) || '');
+    const project = projectId ? db.projects.find((p) => p.id === projectId) : null;
+    try {
+      if (projectId && !project) throw Object.assign(new Error(t('That project no longer exists')), { code: 404 });
+      if (route === 'GET /api/memory') return json(res, 200, { rules: { all: rulesOf(''), own: project ? rulesOf(rulesKey(project)) : '' }, files: await listMemory(project), home: os.homedir() }), true;
+      if (route === 'POST /api/memory/rules') return json(res, 200, { text: await saveRules(rulesKey(project), body.text) }), true;
+      if (route === 'GET /api/memory/file') return json(res, 200, await readMemory(url.searchParams.get('id'), project)), true;
+      if (route === 'POST /api/memory/file') return json(res, 200, await writeMemory(body.id, project, body.text, body.mtime)), true;
+      if (route === 'POST /api/memory/file/delete') return await deleteMemory(body.id, project), json(res, 200, { ok: true }), true;
+      if (route === 'GET /api/skills') return json(res, 200, await listSkills()), true;
+      if (route === 'GET /api/skills/read') return json(res, 200, await readSkill(url.searchParams.get('name'))), true;
+      if (route === 'POST /api/skills/save') return json(res, 200, await writeSkill(body.name, body.text, body.mtime)), true;
+      if (route === 'POST /api/skills/connect') return await connectSkill(body.name, body.engine, !!body.on), json(res, 200, { ok: true }), true;
+      if (route === 'POST /api/skills/new') return json(res, 200, { name: await createSkill(body) }), true;
+      if (route === 'POST /api/skills/remove') return await removeSkill(body.name), json(res, 200, { ok: true }), true;
+      if (route === 'POST /api/skills/install') return json(res, 200, await installSkills(body.source, body.names)), true;
+    } catch (err) {
+      // What these modules refuse comes with a number; anything else is the disk saying no.
+      if (typeof err.code !== 'number') console.error('[memory]', err);
+      return json(res, typeof err.code === 'number' ? err.code : 400, { error: typeof err.code === 'number' ? err.message : t('Could not do that on this machine: {why}', { why: err.code || err.message }) }), true;
+    }
   }
   if (route === 'GET /api/github/repos') {
     // The account's repositories, each with where it already is on this machine, if it is.
@@ -1341,16 +1411,59 @@ async function api(req, res, url) {
   return false;
 }
 
-const server = http.createServer(async (req, res) => {
-  if (!hostAllowed(req.headers.host)) {
+/** A request that cannot be understood: answered with this status instead of the server's own failure. */
+class BadRequest extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Is `file` the folder `dir` or something inside it? A sibling whose name merely starts the same is not. */
+const inside = (dir, file) => file === dir || file.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+
+/**
+ * Whatever one request does wrong ends in an answer to that request. Nothing
+ * it throws, at any point, reaches the process: a single malformed line from
+ * anyone who can reach the port would otherwise stop every agent.
+ */
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch((err) => {
+    const status = err instanceof BadRequest ? err.status : 500;
+    if (status === 500) console.error('[http]', req.method, req.url, err);
+    if (res.headersSent) return res.destroy();
+    try {
+      json(res, status, { error: status === 500 ? t('Something went wrong on the server') : err.message });
+    } catch {
+      res.destroy();
+    }
+  });
+});
+
+async function handleRequest(req, res) {
+  if (!(await hostAllowed(req.headers.host))) {
     res.writeHead(403, { 'content-type': 'text/plain' });
     return res.end('Host not allowed. Add it to PUENTE_ALLOWED_HOSTS.');
   }
-  const url = new URL(req.url, 'http://x');
+  // The request line is whatever the other side typed: "//" is not a URL and "/%" is not a path.
+  let url;
+  let pathname;
+  try {
+    url = new URL(req.url, 'http://x');
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    throw new BadRequest('Malformed URL');
+  }
   if (url.pathname.startsWith('/bridge/')) {
     // Only the Codex processes this server started know the token, and only from this machine.
     if (req.headers.origin) return json(res, 403, { error: 'origin' });
-    const agent = db.agents.find((a) => a.id === url.pathname.slice('/bridge/'.length) && a.engine === 'codex');
+    // The question a Codex hook asks before a change, in the name of whichever agent that Codex works for.
+    const asking = /^\/bridge\/([^/]+)\/guard$/.exec(url.pathname);
+    if (asking) {
+      const who = db.agents.find((a) => a.id === asking[1] && !a.archived);
+      return handleGuard(req, res, who ? runtime(who.id) : null);
+    }
+    const agent = db.agents.find((a) => a.id === url.pathname.slice('/bridge/'.length) && (a.engine === 'codex' || a.engine === 'antigravity'));
     return handleBridge(req, res, agent ? runtime(agent.id) : null).catch((err) => {
       console.error('[bridge]', err);
       if (!res.headersSent) json(res, 500, { error: t('Something went wrong on the server') });
@@ -1375,7 +1488,8 @@ const server = http.createServer(async (req, res) => {
   if (TOKEN && url.searchParams.get('token')) {
     const given = url.searchParams.get('token');
     if (sameToken(given)) {
-      res.writeHead(302, { 'set-cookie': `puente_token=${encodeURIComponent(given)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, location: '/' });
+      // Back to the page without the token, and nothing that keeps it: not a cache, not a Referer.
+      res.writeHead(302, { 'set-cookie': `puente_token=${encodeURIComponent(given)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, location: '/', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
       return res.end();
     }
   }
@@ -1389,7 +1503,9 @@ const server = http.createServer(async (req, res) => {
     const handled = await api(req, res, url);
     if (handled) return;
   } catch (err) {
+    if (err instanceof BadRequest) throw err;
     console.error('[api]', url.pathname, err);
+    if (res.headersSent) return res.destroy();
     return json(res, 500, { error: err?.message || t('Something went wrong on the server') });
   }
   if (url.pathname === '/api/fs') {
@@ -1401,8 +1517,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method !== 'GET') return json(res, 405, { error: 'method' });
   // Static files, falling back to the app shell.
-  let file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname)));
-  if (!file.startsWith(DIST)) file = path.join(DIST, 'index.html');
+  let file = path.normalize(path.join(DIST, pathname));
+  if (!inside(DIST, file)) file = path.join(DIST, 'index.html');
   let stat = await fsp.stat(file).catch(() => null);
   if (!stat || stat.isDirectory()) {
     file = path.join(DIST, 'index.html');
@@ -1416,12 +1532,13 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(200, {
     'content-type': MIME[ext] || 'application/octet-stream',
     'cache-control': file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
-    ...(ext === '.html' ? { 'content-security-policy': frameAncestors() } : {}),
+    ...(ext === '.html' ? { 'content-security-policy': frameAncestors(), 'referrer-policy': 'same-origin' } : {}),
   });
-  fs.createReadStream(file).pipe(res);
-});
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+}
 
 frameAncestors(); // learn the tailnet's name before the first page is asked for
+access.refresh(); // and this machine's own name on it
 
 // Uploads can take longer than Node's default limit for receiving one request.
 server.requestTimeout = 0;
@@ -1429,19 +1546,28 @@ server.requestTimeout = 0;
 const screens = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 << 20 });
 
-server.on('upgrade', (req, socket, head) => {
-  const origin = req.headers.origin;
-  let originOk = false;
-  try {
-    originOk = !!origin && hostAllowed(new URL(origin).host);
-  } catch {
-    originOk = false;
-  }
-  const toScreen = req.url.startsWith('/vnc');
-  if ((!req.url.startsWith('/ws') && !toScreen) || !hostAllowed(req.headers.host) || !originOk || !tokenOk(req)) {
+server.on('upgrade', async (req, socket, head) => {
+  const refuse = () => {
     socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-    return socket.destroy();
+    socket.destroy();
+  };
+  socket.on('error', () => {});
+  // The path alone decides which socket this is; a request line that is not a URL is neither.
+  let where = '';
+  try {
+    where = new URL(req.url, 'http://x').pathname;
+  } catch {
+    return refuse();
   }
+  const toScreen = where === '/vnc';
+  let allowed = false;
+  try {
+    // Both sockets, the console's and the screen's, open only for a page this Puente served, addressed by one of its own names.
+    allowed = (where === '/ws' || toScreen) && sameOrigin(req) && tokenOk(req) && (await hostAllowed(req.headers.host));
+  } catch (err) {
+    console.error('[upgrade]', err);
+  }
+  if (!allowed) return refuse();
   // The screen has its own socket: raw VNC bytes, not Puente's messages.
   if (toScreen) return screens.handleUpgrade(req, socket, head, (ws) => bridge(ws));
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
@@ -1456,7 +1582,9 @@ wss.on('connection', (ws, req) => {
   ws.sub = null;
   ws.alive = true;
   ws.on('pong', () => (ws.alive = true));
-  send(ws, { t: 'hello', ...meta(), channels: channelViews(db.projects.map((p) => p.id)) });
+  // The channels are read first: a damaged one adds a notice, and the notices go in this same message.
+  const channels = channelViews(db.projects.map((p) => p.id));
+  send(ws, { t: 'hello', ...meta(), channels, notices: storeNotices() });
   ws.on('message', async (raw) => {
     let msg;
     try {
@@ -1557,6 +1685,7 @@ export function shutdown() {
   micro.stop();
   for (const rt of runtimes.values()) rt.stop();
   killAllTerminals();
+  claudeLogin.cancel();
   flush();
   server.close();
 }
@@ -1577,10 +1706,16 @@ export const ready = new Promise((resolve, reject) => {
     console.error(err.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. Is Puente already open?` : err);
     process.exit(1);
   });
+  // Reachable from other machines and no token: anyone on that network could run commands here.
+  const refusal = startupRefusal({ bindHost: HOST, token: TOKEN });
+  if (refusal) {
+    if (EMBEDDED) return reject(new Error(refusal));
+    console.error(refusal);
+    process.exit(1);
+  }
   server.listen(PORT, HOST, () => {
     refreshAllGit();
     console.log(`Puente at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
-    if (HOST !== '127.0.0.1' && !TOKEN) console.log('Warning: listening outside localhost without PUENTE_TOKEN.');
     resolve(PORT);
   });
 });

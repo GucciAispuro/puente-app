@@ -2,10 +2,15 @@
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "testRunner": "command",
   "commandRunner": {
-    "command": "node --test \"test/micro/*.test.mjs\""
+    "command": "node test/fast.mjs"
   },
   "mutate": [
-    "server/micro/**/*.mjs"
+    "server/micro/**/*.mjs",
+    "server/access.mjs",
+    "server/safefile.mjs",
+    "server/store.mjs",
+    "server/channel.mjs",
+    "server/guard.mjs"
   ],
   "reporters": [
     "clear-text",

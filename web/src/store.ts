@@ -33,6 +33,8 @@ export type Agent = {
   past?: Partial<Record<'claude' | 'chatgpt' | 'google', { usd: number; tokens: number }>>;
   /** The agent that started this one, when it was not a person. */
   parentId?: string;
+  /** Set when this agent's engine cannot be stopped before it changes a file another agent holds: the reason. Puente then only reports such a change afterwards. */
+  unguarded?: string;
   /** Tokens this agent has used on its own plan: ChatGPT for a Codex agent, Claude otherwise. */
   tokens?: number;
   /** What a Codex agent's tokens would cost at API prices. An estimate: Codex reports no price. */
@@ -79,6 +81,8 @@ export type Item = {
   via?: string;
   streaming?: boolean;
   tone?: 'info' | 'error';
+  /** What the person can do about this note, as a button. */
+  action?: 'claude-login';
   name?: string;
   toolUseId?: string;
   input?: Record<string, any>;
@@ -120,7 +124,7 @@ export type Channel = { claims: ChannelClaim[]; posts: ChannelPost[] };
 /** A model Codex offers this account, as its CLI last listed them. */
 export type CodexModel = { value: string; name: string; description: string };
 
-export type Modal = { kind: 'add' } | { kind: 'remote' } | { kind: 'mcp' } | { kind: 'subscriptions' } | { kind: 'palette' } | { kind: 'sessions'; projectId: string } | { kind: 'changes'; agentId?: string; projectId?: string } | { kind: 'history'; projectId: string } | null;
+export type Modal = { kind: 'add' } | { kind: 'remote' } | { kind: 'mcp' } | { kind: 'subscriptions'; signIn?: 'claude' } | { kind: 'palette' } | { kind: 'sessions'; projectId: string } | { kind: 'changes'; agentId?: string; projectId?: string } | { kind: 'history'; projectId: string } | null;
 export type SessionInfo = { sessionId: string; title: string; lastModified: number; branch: string };
 
 /** `trouble`: why Hermes could not answer the last message, when Puente knows. Absent on a Puente from before it existed. */
@@ -160,6 +164,10 @@ export type State = {
   models: Model[] | null;
   commands: Command[] | null;
   limits: Limit[] | null;
+  /** What went wrong with a file of the saved state, as the server tells it. They stay until Puente is restarted. */
+  notices: string[];
+  /** How many of them the person has closed on this device. */
+  noticesSeen: number;
   host: { name: string; home: string; platform: string; sep: string } | null;
   /** This machine and the person's other computers on the tailnet. Null until the server has been asked. */
   hosts: TailnetHost[] | null;
@@ -188,7 +196,7 @@ export type State = {
   theme: 'dark' | 'light';
   notify: boolean;
   /** What the main area shows when no Claude Code agent is open: the fleet, the fleet as an office, the host machine, or one of the other agents. */
-  section: 'agents' | 'office' | 'usage' | 'machine' | 'hermes' | 'grok';
+  section: 'agents' | 'office' | 'usage' | 'memory' | 'machine' | 'hermes' | 'grok';
   /** The project whose board is on screen, when no agent is selected. */
   boardId: string | null;
   /** The agents on this machine that are not Claude Code. Null until the server has been asked. */
@@ -220,6 +228,8 @@ let state: State = {
   models: null,
   commands: null,
   limits: null,
+  notices: [],
+  noticesSeen: 0,
   host: null,
   hosts: null,
   visiting: null,
@@ -238,7 +248,7 @@ let state: State = {
   modal: null,
   theme: saved.theme ?? 'dark',
   notify: saved.notify ?? !!(globalThis as any).puenteDesktop,
-  section: ['office', 'usage', 'machine', 'hermes', 'grok'].includes(saved.section) ? saved.section : 'agents',
+  section: ['office', 'usage', 'memory', 'machine', 'hermes', 'grok'].includes(saved.section) ? saved.section : 'agents',
   boardId: null,
   external: null,
   micro: null,
@@ -318,6 +328,7 @@ function onMessage(m: any) {
   switch (m.t) {
     case 'hello': {
       applyMeta(m);
+      if (Array.isArray(m.notices)) set({ notices: m.notices });
       // A tapped notification opens Puente on the agent it was about.
       const wanted = new URLSearchParams(location.search).get('agent');
       if (wanted) history.replaceState(null, '', location.pathname);
@@ -342,6 +353,9 @@ function onMessage(m: any) {
       break;
     case 'limits':
       set({ limits: m.limits });
+      break;
+    case 'notices':
+      if (Array.isArray(m.notices)) set({ notices: m.notices });
       break;
     case 'items':
       set({ items: { ...state.items, [m.agentId]: m.items } });
@@ -539,6 +553,12 @@ export function openOffice() {
 /** Show what has been used: by model, by project and over time. */
 export function openUsage() {
   set({ agentId: null, navOpen: false, section: 'usage', boardId: null });
+  cmd('sub', { agentId: null });
+}
+
+/** Show what the agents know before the first message: standing instructions, memory files and skills. */
+export function openMemory() {
+  set({ agentId: null, navOpen: false, section: 'memory', boardId: null });
   cmd('sub', { agentId: null });
 }
 

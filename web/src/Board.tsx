@@ -223,6 +223,11 @@ export function Board({ project }: { project: Project }) {
                     </span>
                     {a.engine === 'codex' && <span className="seat-tag">Codex</span>}
                     {a.engine === 'antigravity' && <span className="seat-tag">Antigravity</span>}
+                    {a.unguarded && (
+                      <span className="seat-tag seat-unguarded" title={t('Puente could not get this engine to ask before it changes a file, so it cannot stop it from changing one another agent holds. It still reports such a change afterwards, on the board. Reason: {why}', { why: a.unguarded })}>
+                        {t('Not blocked')}
+                      </span>
+                    )}
                   </span>
                   {said && (
                     <span key={said.id} className="seat-said" title={said.text}>

@@ -162,6 +162,7 @@ const dict: Record<string, string> = {
     'El descuento se aplicaba después del impuesto. Corregí el orden en cart.js y los 14 tests pasan.',
   'shop-api': 'tienda-api',
   'Instruction for the agent': 'Instrucción para el agente',
+  'Something happened to your saved data': 'Algo pasó con tus datos guardados',
 };
 
 export default dict;

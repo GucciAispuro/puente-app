@@ -4,6 +4,7 @@ import { AgentView } from './AgentView';
 import { Overview } from './Overview';
 import { Machine } from './Machine';
 import { Usage } from './Usage';
+import { Memory } from './Memory';
 import { GrokView, HermesView } from './External';
 import { FolderPicker, SessionsDialog } from './dialogs';
 import { ChangesDialog, HistoryDialog, McpDialog, Palette, RemoteDialog } from './panels';
@@ -71,14 +72,14 @@ export function App() {
       <Sidebar />
       <div className="nav-scrim" onClick={() => set({ navOpen: false })} />
       <main className="main">
-        {agent && project ? <AgentView key={agent.id} agent={agent} project={project} /> : board && section === 'agents' ? <Board key={board.id} project={board} /> : section === 'office' ? <Suspense fallback={<div className="boot"><Waiting text={t('Opening the office')} state="connecting" /></div>}><Office /></Suspense> : section === 'usage' ? <Usage /> : section === 'machine' ? <Machine /> : section === 'hermes' ? <HermesView /> : section === 'grok' ? <GrokView /> : <Overview />}
+        {agent && project ? <AgentView key={agent.id} agent={agent} project={project} /> : board && section === 'agents' ? <Board key={board.id} project={board} /> : section === 'office' ? <Suspense fallback={<div className="boot"><Waiting text={t('Opening the office')} state="connecting" /></div>}><Office /></Suspense> : section === 'usage' ? <Usage /> : section === 'memory' ? <Memory /> : section === 'machine' ? <Machine /> : section === 'hermes' ? <HermesView /> : section === 'grok' ? <GrokView /> : <Overview />}
         {!connected && <div className="offline">{t('No connection to the server, retrying')}</div>}
       </main>
       {!(agent && project) && <TabBar />}
       {modal?.kind === 'add' && <FolderPicker onClose={close} />}
       {modal?.kind === 'sessions' && <SessionsDialog projectId={modal.projectId} onClose={close} />}
       {modal?.kind === 'remote' && <RemoteDialog onClose={close} />}
-      {modal?.kind === 'subscriptions' && <Subscriptions onClose={close} onAddProject={hasProjects ? undefined : () => openModal({ kind: 'add' })} />}
+      {modal?.kind === 'subscriptions' && <Subscriptions onClose={close} signIn={modal.signIn} onAddProject={hasProjects ? undefined : () => openModal({ kind: 'add' })} />}
       {modal?.kind === 'mcp' && <McpDialog onClose={close} />}
       {modal?.kind === 'changes' && <ChangesDialog agentId={modal.agentId} projectId={modal.projectId} onClose={close} />}
       {modal?.kind === 'history' && <HistoryDialog projectId={modal.projectId} onClose={close} />}

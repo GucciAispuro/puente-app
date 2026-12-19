@@ -1,7 +1,7 @@
 // The workspace at a glance. What needs you comes first, as an inbox you can
 // answer without opening each agent; the rest of the fleet follows.
 import { lazy, Suspense, useEffect } from 'react';
-import { BellRing, ChevronRight, FolderPlus, Laptop, Menu as MenuIcon, MoreHorizontal, Plus, Square, UserRound, X } from 'lucide-react';
+import { BellRing, ChevronRight, FolderPlus, Laptop, Menu as MenuIcon, MoreHorizontal, Plus, Square, UserRound, X, TriangleAlert } from 'lucide-react';
 import { BotAvatar } from './BotAvatar';
 import { Permission, removalItems } from './AgentView';
 import { ContextMeter, Elapsed, Menu, Orb, orbFor } from './ui';
@@ -79,6 +79,7 @@ export function Overview() {
       </header>
 
       <div className="page">
+        <StoreNotices />
         <PushHint />
         {mine.length === 0 ? (
           <Welcome onAddProject={onAddProject} />
@@ -195,6 +196,28 @@ function OtherAgents() {
 }
 
 /** On a phone or tablet, the offer to be told when an agent needs you, where it cannot be missed. */
+/** A file of the saved state was damaged: said until the person closes it, since it explains what is missing. */
+function StoreNotices() {
+  const notices = useStore((s) => s.notices);
+  const seen = useStore((s) => s.noticesSeen);
+  const fresh = notices.slice(seen);
+  if (!fresh.length) return null;
+  return (
+    <aside className="push-hint store-notice" role="alert">
+      <TriangleAlert {...ICON} />
+      <div>
+        <h2>{t('Something happened to your saved data')}</h2>
+        {fresh.map((text, i) => (
+          <p key={i}>{text}</p>
+        ))}
+      </div>
+      <button className="icon-btn" aria-label={t('Close')} title={t('Close')} onClick={() => set({ noticesSeen: notices.length })}>
+        <X {...ICON} />
+      </button>
+    </aside>
+  );
+}
+
 function PushHint() {
   const pushOn = useStore((s) => s.pushOn);
   const off = useStore((s) => s.pushHintOff);

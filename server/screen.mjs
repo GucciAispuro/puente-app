@@ -36,9 +36,15 @@ function listening() {
   });
 }
 
+/** Whether a password is saved, never the password itself: the answer to a GET can end up in a cache, a log or another program on this machine. */
 export async function screenStatus() {
-  const saved = read();
-  return { available: await listening(), port: port(), platform: process.platform, password: typeof saved.password === 'string' ? saved.password : null };
+  return { available: await listening(), port: port(), platform: process.platform, saved: typeof read().password === 'string' };
+}
+
+/** The saved password, handed only to Puente's own page at the moment it connects: a POST, so it has to come from that page. */
+export function savedPassword() {
+  const saved = read().password;
+  return typeof saved === 'string' ? saved : null;
 }
 
 /**

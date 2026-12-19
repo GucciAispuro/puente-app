@@ -1453,6 +1453,11 @@ button.row:hover,
   color: var(--neg);
 }
 
+.note-action {
+  display: flex;
+  margin-top: 8px;
+}
+
 .turn-end {
   display: flex;
   gap: 12px;
@@ -5957,4 +5962,31 @@ button.seat-name:hover {
 /* The language button makes seven tools in the desktop app: without the gaps they still fit the side bar. */
 .side-tools:has(> :nth-child(7)) {
   gap: 0;
+}
+
+/* ---- a damaged file of the saved state ---- */
+
+.store-notice {
+  border-color: var(--warn, #c98a1b);
+}
+
+.store-notice > svg {
+  color: var(--warn, #c98a1b);
+}
+
+.store-notice p {
+  overflow-wrap: anywhere;
+}
+
+/* ---- an engine Puente cannot stop before an edit ---- */
+
+.agent-id .unguarded,
+.seat-unguarded {
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--warn, #c98a1b);
+  color: var(--warn, #c98a1b);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
 }

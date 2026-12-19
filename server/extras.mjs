@@ -23,19 +23,21 @@ const TAILSCALE_PATHS = ['tailscale', '/usr/local/bin/tailscale', '/opt/homebrew
 const HTTPS_PORTS = [443, 8443, 10000];
 let tailscaleBin;
 
-async function tailscale(args) {
-  if (tailscaleBin === undefined) {
-    tailscaleBin = null;
+/** Where the tailscale command is, looked for once. Callers that arrive while it is being looked for wait for the same answer instead of being told it is missing. */
+function findTailscale() {
+  tailscaleBin ??= (async () => {
     for (const candidate of TAILSCALE_PATHS) {
-      const r = await run(candidate, ['version']);
-      if (r.ok) {
-        tailscaleBin = candidate;
-        break;
-      }
+      if ((await run(candidate, ['version'])).ok) return candidate;
     }
-  }
-  if (!tailscaleBin) return { ok: false, missing: true, stdout: '', stderr: '' };
-  return run(tailscaleBin, args);
+    return null;
+  })();
+  return tailscaleBin;
+}
+
+async function tailscale(args) {
+  const bin = await findTailscale();
+  if (!bin) return { ok: false, missing: true, stdout: '', stderr: '' };
+  return run(bin, args);
 }
 
 const parse = (text) => {
@@ -162,6 +164,13 @@ async function withListedPeers(found) {
       }),
   );
   return { ...found, hosts: [...found.hosts, ...extra] };
+}
+
+/** What Tailscale says this machine is: its exact name on the tailnet and its own addresses. Null when Tailscale is off or missing. */
+export async function tailnetIdentity() {
+  const s = parse((await tailscale(['status', '--json'])).stdout);
+  if (!s?.Self) return null;
+  return { dnsName: String(s.Self.DNSName || ''), ips: Array.isArray(s.Self.TailscaleIPs) ? s.Self.TailscaleIPs.map(String) : [] };
 }
 
 let suffix = { at: 0, value: '' };

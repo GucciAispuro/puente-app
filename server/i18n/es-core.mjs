@@ -47,4 +47,13 @@ export default {
   'Could not open that folder': 'No se pudo abrir esa carpeta',
   'The interface is not built. Run: npm run build': 'La interfaz no está compilada. Ejecuta: npm run build',
   'a phone or tablet connected · {agent}': 'se conectó un teléfono o tableta · {agent}',
+  '{what} could not be read.': '{what} no se pudo leer.',
+  '{what} was missing after an interrupted save.': '{what} faltaba después de un guardado interrumpido.',
+  '{what} was damaged.': '{what} estaba dañado.',
+  'It is still in place as {kept}, and Puente will not write over it: nothing of this is being saved until you move it.': 'Sigue en su lugar como {kept} y Puente no va a escribir encima: nada de esto se está guardando hasta que lo muevas.',
+  'The original is kept as {kept}.': 'El original quedó guardado como {kept}.',
+  'Puente is using the copy from the save before it.': 'Puente está usando la copia del guardado anterior.',
+  'There was no earlier copy, so Puente started without projects or agents. Your conversations are still in the transcripts folder.': 'No había copia anterior, así que Puente arrancó sin proyectos ni agentes. Tus conversaciones siguen en la carpeta transcripts.',
+  'The channel file of project {project}': 'El archivo del canal del proyecto {project}',
+  "There was no earlier copy, so that project's claims and notes were lost: until the agents claim their files again, nothing there is held.": 'No había copia anterior, así que se perdieron las reservas y los avisos de ese proyecto: hasta que los agentes vuelvan a reservar sus archivos, ahí no hay nada reservado.',
 };

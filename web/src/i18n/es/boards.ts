@@ -201,6 +201,8 @@ const dict: Record<string, string> = {
   'Puente stopped {who}: it tried to change {path}, which {holder} is changing right now': 'Puente detuvo a {who}: quiso cambiar {path}, que {holder} está cambiando ahora',
   'Puente stopped {who}: it tried to change {path}, which {holder} holds': 'Puente detuvo a {who}: quiso cambiar {path}, que tiene {holder}',
   '{who} changed {path}, which {holder} holds for "{what}". It could not be stopped in time: that file is worth reviewing': '{who} cambió {path}, que tiene {holder} para «{what}». No se pudo detener antes: conviene revisar ese archivo',
+  'Not blocked': 'Sin bloqueo',
+  'Puente could not get this engine to ask before it changes a file, so it cannot stop it from changing one another agent holds. It still reports such a change afterwards, on the board. Reason: {why}': 'Puente no logró que este motor pregunte antes de cambiar un archivo, así que no puede impedirle cambiar uno que otro agente tiene reservado. Sí lo avisa después, en el tablero. Motivo: {why}',
 };
 
 export default dict;

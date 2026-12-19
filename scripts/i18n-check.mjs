@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const walk = (dir, keep) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((entry) => {
-  const rel = path.join(dir, entry.name);
+  // Forward slashes on every system: the filters below, and what is printed, name paths that way.
+  const rel = `${dir}/${entry.name}`;
   if (entry.isDirectory()) return walk(rel, keep);
   return keep(rel) ? [rel] : [];
 });

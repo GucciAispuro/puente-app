@@ -41,6 +41,23 @@ export function claudeBin() {
 
 export const claudeInstalled = () => claudeBin() !== null;
 
+/** The Claude Code to run as a command (`claude auth ...`): the SDK's own copy when that is what the agents use. */
+export function claudeCli() {
+  const bin = claudeBin();
+  if (bin !== undefined) return bin;
+  const base = path.join(HERE, '..', 'node_modules', '@anthropic-ai');
+  const prefix = `claude-agent-sdk-${process.platform}-${process.arch}`;
+  const name = WIN ? 'claude.exe' : 'claude';
+  const musl = process.platform === 'linux' && !process.report?.getReport?.().header?.glibcVersionRuntime;
+  let found = [];
+  try {
+    found = fs.readdirSync(base).filter((dir) => dir === prefix || dir.startsWith(`${prefix}-`));
+  } catch {}
+  // On Linux both builds can be installed; only the one for this C library runs.
+  found.sort((a, b) => Number(a.endsWith('-musl') !== musl) - Number(b.endsWith('-musl') !== musl));
+  return found.map((dir) => path.join(base, dir, name)).find((file) => fs.existsSync(file)) || null;
+}
+
 /** What the SDK's `query` needs to find Claude Code. Throws when there is nothing to run. */
 export function claudeLaunch() {
   const bin = claudeBin();

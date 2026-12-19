@@ -41,6 +41,7 @@ export default {
   'Antigravity ended with an error: {error}': 'Antigravity terminó con un error: {error}',
   'Did not finish': 'No terminó',
   'Puente did not let Antigravity change {file}: another agent holds it.': 'Puente no dejó a Antigravity cambiar {file}: otro agente lo tiene.',
+  'Puente did not let Antigravity change {file}: it could not check whether another agent holds it.': 'Puente no dejó a Antigravity cambiar {file}: no pudo revisar si otro agente lo tiene.',
 
   // codex.mjs
   'Codex is not installed on this machine. Install it and sign in with: codex login': 'Codex no está instalado en esta máquina. Instálalo e inicia sesión con: codex login',
@@ -62,6 +63,10 @@ export default {
   'Log': 'Bitácora',
   'Compacting the context': 'Compactando el contexto',
   'Interrupting': 'Interrumpiendo',
+  'Puente did not let Antigravity run a command that writes to a file another agent holds: {command}': 'Puente no dejó a Antigravity correr un comando que escribe en un archivo que otro agente tiene reservado: {command}',
+  'This Antigravity does not take the tools Puente offers, so this agent cannot claim files or write on the channel itself. It is still told what others hold at the start of each turn, and Puente still stops it from changing a file another agent holds.': 'Este Antigravity no acepta las herramientas que Puente ofrece, así que este agente no puede reservar archivos ni escribir en el canal por su cuenta. Sí se le dice qué tienen los demás al empezar cada turno, y Puente sí le impide cambiar un archivo que otro agente tiene reservado.',
+  "Antigravity changed {file} without asking: its own permission rules allow it. Puente cannot stop such a change before it happens, and will say so afterwards when the file is another agent's.": 'Antigravity cambió {file} sin preguntar: sus propias reglas de permisos lo permiten. Puente no puede detener un cambio así antes de que ocurra, y lo va a avisar después cuando el archivo sea de otro agente.',
+  'This Codex cannot be stopped before it changes a file another agent holds ({why}). Puente will still say so afterwards.': 'A este Codex no se le puede detener antes de que cambie un archivo que otro agente tiene reservado ({why}). Puente lo va a avisar después.',
   'Main': 'Principal',
   'What the agents did in this project, turn by turn. Puente writes it.': 'Lo que hicieron los agentes en este proyecto, turno por turno. La escribe Puente.',
 };

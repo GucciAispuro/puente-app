@@ -5,21 +5,60 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { t } from './i18n.mjs';
+import { privateDir, readJson, tighten, writeJson } from './safefile.mjs';
 
 export const HOME = process.env.PUENTE_HOME || path.join(os.homedir(), '.puente');
 const FILE = path.join(HOME, 'state.json');
 const TRANSCRIPTS = path.join(HOME, 'transcripts');
-fs.mkdirSync(TRANSCRIPTS, { recursive: true });
+// For the owner only: the folder holds conversations, tokens and the screen's password.
+privateDir(HOME);
+privateDir(TRANSCRIPTS);
+// An earlier Puente left all of it readable by others. The worktrees are checkouts of the person's repositories and keep their modes.
+tighten(HOME, ['transcripts', 'channels', 'uploads', 'external']);
+
+// ---- what went wrong with a file, for the person to read ----------------------------
+
+const notices = [];
+let noticeListener = () => {};
+/** Things the person should know about their saved state. They stay until Puente is restarted. */
+export const storeNotices = () => [...notices];
+export function onStoreNotice(fn) {
+  noticeListener = fn;
+}
+export function addStoreNotice(text) {
+  notices.push(text);
+  console.error(`[store] ${text}`);
+  noticeListener();
+}
+
+/**
+ * Say what happened to a file that was there and could not be used. `what`
+ * names it for the person; `lostText` is what its absence means when there
+ * was no copy to recover from.
+ */
+export function reportDamage(read, what, lostText) {
+  if (read.state !== 'recovered' && read.state !== 'lost') return;
+  const kept = read.kept ? path.basename(read.kept) : '';
+  const cause = read.reason === 'unreadable' ? t('{what} could not be read.', { what }) : read.reason === 'gone' ? t('{what} was missing after an interrupted save.', { what }) : t('{what} was damaged.', { what });
+  const where = !kept ? '' : read.locked ? t('It is still in place as {kept}, and Puente will not write over it: nothing of this is being saved until you move it.', { kept }) : t('The original is kept as {kept}.', { kept });
+  const now = read.state === 'recovered' ? t('Puente is using the copy from the save before it.') : lostText;
+  addStoreNotice([cause, where, now].filter(Boolean).join(' '));
+}
 
 export const uid = () => crypto.randomUUID().replace(/-/g, '').slice(0, 10);
 
+/** A state is an object whose lists are lists. Valid JSON of another shape is a damaged state. */
+const isState = (v) => !Array.isArray(v) && ['workspaces', 'projects', 'agents'].every((k) => v[k] === undefined || Array.isArray(v[k]));
+
+// True when the state file is still in place and could be neither read nor moved: saving would destroy it.
+let locked = false;
+
 function load() {
   const blank = { workspaces: [], projects: [], agents: [], models: null };
-  try {
-    return { ...blank, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
-  } catch {
-    return blank;
-  }
+  const read = readJson(FILE, { valid: isState });
+  locked = !!read.locked;
+  reportDamage(read, 'state.json', t('There was no earlier copy, so Puente started without projects or agents. Your conversations are still in the transcripts folder.'));
+  return { ...blank, ...(read.value || {}) };
 }
 
 export const db = load();
@@ -32,9 +71,8 @@ export function save() {
 }
 export function flush() {
   clearTimeout(timer);
-  const tmp = FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 1));
-  fs.renameSync(tmp, FILE);
+  if (locked) return;
+  writeJson(FILE, JSON.stringify(db, null, 1));
 }
 
 const transcriptFile = (agentId) => path.join(TRANSCRIPTS, `${agentId}.jsonl`);
@@ -62,8 +100,16 @@ export function readTranscript(agentId) {
   return order.map((id) => byId.get(id));
 }
 
+// One agent's lines are written one after another. Several appends started at once can land in any order, and a later line replaces an earlier one with the same id: out of order, a tool would read as still running after it had finished.
+const writing = new Map();
 export function appendTranscript(agentId, item) {
-  fs.appendFile(transcriptFile(agentId), JSON.stringify(item) + '\n', () => {});
+  const line = JSON.stringify(item) + '\n';
+  const file = transcriptFile(agentId);
+  const next = (writing.get(agentId) || Promise.resolve()).then(() => fs.promises.appendFile(file, line)).catch(() => {});
+  writing.set(agentId, next);
+  next.then(() => {
+    if (writing.get(agentId) === next) writing.delete(agentId);
+  });
 }
 
 export function writeTranscript(agentId, items) {

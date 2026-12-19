@@ -10,7 +10,9 @@
 // Stored as one JSON file per project under ~/.puente/channels.
 import fs from 'node:fs';
 import path from 'node:path';
-import { HOME, uid } from './store.mjs';
+import { HOME, db, reportDamage, uid } from './store.mjs';
+import { privateDir, readJson, writeJson } from './safefile.mjs';
+import { t } from './i18n.mjs';
 
 const DIR = path.join(HOME, 'channels');
 const KEEP = 300; // posts kept per project
@@ -26,23 +28,26 @@ export function onChannelChange(fn) {
 function load(projectId) {
   let c = cache.get(projectId);
   if (c) return c;
-  try {
-    c = { posts: [], claims: [], read: {}, ...JSON.parse(fs.readFileSync(path.join(DIR, `${projectId}.json`), 'utf8')) };
-  } catch {
-    c = { posts: [], claims: [], read: {} };
-  }
+  // A channel file that is there and cannot be used is not an empty channel: with it go the claims, and with the claims the blocking.
+  const read = readJson(path.join(DIR, `${projectId}.json`), { valid: isChannel });
+  const project = db.projects.find((p) => p.id === projectId)?.name || projectId;
+  reportDamage(read, t("The channel file of project {project}", { project }), t("There was no earlier copy, so that project's claims and notes were lost: until the agents claim their files again, nothing there is held."));
+  c = { posts: [], claims: [], read: {}, ...(read.value || {}) };
+  if (read.locked) frozen.add(projectId);
   cache.set(projectId, c);
   return c;
 }
+
+const isChannel = (v) => !Array.isArray(v) && ['posts', 'claims'].every((k) => v[k] === undefined || Array.isArray(v[k]));
+// Channels whose file is still in place and could be neither read nor moved: saving would destroy it.
+const frozen = new Set();
 
 function store(projectId) {
   const c = load(projectId);
   if (c.posts.length > KEEP) c.posts = c.posts.slice(-KEEP);
   try {
-    fs.mkdirSync(DIR, { recursive: true });
-    const file = path.join(DIR, `${projectId}.json`);
-    fs.writeFileSync(file + '.tmp', JSON.stringify(c));
-    fs.renameSync(file + '.tmp', file);
+    privateDir(DIR);
+    if (!frozen.has(projectId)) writeJson(path.join(DIR, `${projectId}.json`), JSON.stringify(c));
   } catch (err) {
     console.error('could not save the channel', err?.message || err);
   }
@@ -51,17 +56,28 @@ function store(projectId) {
 
 // ---- paths --------------------------------------------------------------------------
 
-/** A path as the channel keeps it: relative to the project, forward slashes. Null when it points outside. */
+/**
+ * A path as the channel keeps it: relative to the project, forward slashes,
+ * with "." and ".." worked out. Null when it points outside. This reads the
+ * path as written, which is right for what an agent says it will take; whether
+ * a path about to be changed really is a held file also follows symbolic
+ * links, and that is guard.mjs.
+ */
 export function relPath(root, p) {
   let s = String(p ?? '').trim().replace(/\\/g, '/');
   const base = String(root || '').replace(/\\/g, '/').replace(/\/+$/, '');
   if (base && s.toLowerCase().startsWith(base.toLowerCase() + '/')) s = s.slice(base.length + 1);
   else if (base && s.toLowerCase() === base.toLowerCase()) s = '';
   else if (/^([a-z]:)?\//i.test(s)) return null;
-  s = s.replace(/^(\.\/)+/, '').replace(/\/+/g, '/').replace(/\/+$/, '');
-  if (s === '.') s = '';
-  if (s.split('/').includes('..')) return null;
-  return s;
+  const out = [];
+  for (const part of s.split('/')) {
+    if (!part || part === '.') continue;
+    if (part !== '..') out.push(part);
+    // Going up from the project's own folder leaves it.
+    else if (!out.length) return null;
+    else out.pop();
+  }
+  return out.join('/');
 }
 
 /** The part of a pattern before its first wildcard. */
@@ -203,7 +219,8 @@ export function forgetAgent(projectId, agentId) {
 
 export function deleteChannel(projectId) {
   cache.delete(projectId);
-  fs.rm(path.join(DIR, `${projectId}.json`), { force: true }, () => {});
+  // The copy of its last save goes too: left behind, it would be read as a channel to recover.
+  for (const name of [`${projectId}.json`, `${projectId}.json.bak`]) fs.rm(path.join(DIR, name), { force: true }, () => {});
 }
 
 /** What the interface shows for one project. */

@@ -4,8 +4,10 @@
 import { CHANNEL_TOOL_NAMES } from './channel.mjs';
 import { claudeLaunch } from './claude.mjs';
 import { CREW_FREE } from './crew.mjs';
+import { REASONS } from './guard.mjs';
 import { filesNote } from './extras.mjs';
 import { t } from './i18n.mjs';
+import { needsClaudeLogin } from './claude-login.mjs';
 import { query, listSessions, getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { db, save, uid, readTranscript, appendTranscript, writeTranscript } from './store.mjs';
 import { recordClaude } from './usage.mjs';
@@ -129,7 +131,8 @@ export class Runtime {
   }
 
   note(text, tone = 'info') {
-    return this.addItem({ kind: 'system', text, tone });
+    // An error that signing in again fixes carries the button for it.
+    return this.addItem({ kind: 'system', text, tone, ...(tone === 'error' && needsClaudeLogin(text) ? { action: 'claude-login' } : {}) });
   }
 
   // ---- process lifecycle -----------------------------------------------------
@@ -173,7 +176,8 @@ export class Runtime {
     const extra = this.hub.tools?.(this);
     if (extra) options.mcpServers = { puente: extra };
     // An edit to a file another agent holds is stopped before it happens, in every permission mode.
-    options.hooks = { PreToolUse: [{ matcher: EDIT_TOOLS.join('|'), hooks: [async (hookInput) => this.guardEdit(hookInput)] }] };
+    // A command that plainly writes to a held path is stopped the same way.
+    options.hooks = { PreToolUse: [{ matcher: EDIT_TOOLS.join('|'), hooks: [async (hookInput) => this.guardEdit(hookInput)] }, { matcher: 'Bash', hooks: [async (hookInput) => this.guardBash(hookInput)] }] };
 
     const q = query({ prompt: input(), options });
     this.q = q;
@@ -246,9 +250,23 @@ export class Runtime {
     const file = hookInput?.tool_input?.file_path ?? hookInput?.tool_input?.notebook_path;
     let why = null;
     try {
-      why = typeof file === 'string' ? this.hub.guard?.(this, file) : null;
+      // An edit that names no file cannot be checked, and what cannot be checked does not go through.
+      why = typeof file === 'string' && file ? this.hub.guard?.(this, file) : REASONS.unknown('', 'the tool call names no file');
     } catch (err) {
       console.error(`[${this.agent.id}] edit guard failed`, err);
+      why = REASONS.failed(err?.message || String(err));
+    }
+    return why ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } } : { continue: true };
+  }
+
+  /** Answer to "may this command run?", as far as files held by other agents are concerned. */
+  guardBash(hookInput) {
+    let why = null;
+    try {
+      why = this.hub.guardCommand?.(this, hookInput?.tool_input?.command, hookInput?.cwd) || null;
+    } catch (err) {
+      console.error(`[${this.agent.id}] command guard failed`, err);
+      why = REASONS.failed(err?.message || String(err));
     }
     return why ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } } : { continue: true };
   }
@@ -272,6 +290,8 @@ export class Runtime {
       }
     }
     // What other agents hold and what is new on the project's channel rides ahead of the message. Slash commands go as typed.
+    // A summary may not keep the user's standing instructions: they go again with the next message.
+    if (isCompact) this.rulesSeen = undefined;
     const brief = isCompact || text.startsWith('/') ? '' : this.hub.brief?.(this) || '';
     // Files go as where they are on disk, and the short text ones in full: the agent opens the rest with its own tools.
     const said = [brief, text, isCompact ? '' : filesNote(files)].filter(Boolean).join('\n\n');

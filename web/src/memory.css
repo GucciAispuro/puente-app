@@ -1,0 +1,368 @@
+/* The memory page: standing instructions, the files each engine reads and skills. */
+
+.memory {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.memory-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 24px 0;
+}
+
+.memory-bar .tabs {
+  flex: 1;
+  max-width: 480px;
+}
+
+.memory .page {
+  padding: 24px 24px 64px;
+}
+
+/* In line with the tabs above, not centred in the page. */
+.memory .page > .memory-col {
+  margin-left: 0;
+}
+
+.memory-col {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+}
+
+.memory-col-wide {
+  max-width: 920px;
+}
+
+.memory-lede,
+.memory-foot {
+  color: var(--text-2);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.memory-foot {
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.memory-empty {
+  display: grid;
+  place-items: center;
+  min-height: 200px;
+  color: var(--text-3);
+}
+
+.memory-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.memory-card > header h2 {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.memory-card > header p {
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.memory-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.memory-group-head > div {
+  min-width: 0;
+}
+
+.memory-card > footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.memory-count {
+  flex: 1;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.memory-text {
+  width: 100%;
+  min-height: 180px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
+  outline: none;
+  transition: border-color 140ms var(--ease);
+}
+
+.memory-text:focus {
+  border-color: var(--line-2);
+}
+
+.memory-text::placeholder {
+  color: var(--text-3);
+}
+
+.memory-text-short {
+  min-height: 140px;
+}
+
+.memory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -8px;
+}
+
+.memory-none {
+  padding: 12px 8px;
+  color: var(--text-3);
+}
+
+.memory-row,
+.skill-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--text);
+  transition: background-color 140ms var(--ease);
+}
+
+.memory-row:hover,
+.skill-main:hover {
+  background: var(--raised);
+}
+
+.memory-row > svg,
+.skill-main > svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.memory-row-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.memory-row-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.memory-row-meta {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.memory-tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+/* ---- the editor, in a dialog ---- */
+
+.memory-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 4px 20px 20px;
+}
+
+.memory-editor .memory-text {
+  flex: none;
+  height: min(56vh, 560px);
+  min-height: 200px;
+  resize: none;
+}
+
+.memory-where {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.memory-warn {
+  color: var(--warn);
+  font-size: 13px;
+}
+
+.memory-remove {
+  margin-right: auto;
+}
+
+/* ---- skills ---- */
+
+.skill-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.skill-bar .filter {
+  flex: 1;
+  min-width: 0;
+}
+
+.skill-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.skill-main {
+  flex: 1;
+}
+
+.skill-engines {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  padding-right: 8px;
+}
+
+.skill-engine {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.skill-engine:hover:not(:disabled) {
+  border-color: var(--line-2);
+  color: var(--text);
+}
+
+.skill-engine.on {
+  background: var(--primary-bg);
+  border-color: var(--primary-bg);
+  color: var(--primary-fg);
+}
+
+.skill-engine:disabled {
+  opacity: 0.4;
+}
+
+.skill-found {
+  max-height: 280px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.skill-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.skill-pick:hover {
+  background: var(--raised);
+}
+
+.skill-pick input {
+  flex: none;
+}
+
+@media (max-width: 720px) {
+  .memory-bar {
+    flex-wrap: wrap;
+    padding: 12px 16px 0;
+  }
+
+  .memory .page {
+    padding: 16px 16px 48px;
+  }
+
+  .memory-bar .tabs {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .skill-bar {
+    flex-wrap: wrap;
+  }
+
+  .skill-bar .filter {
+    flex-basis: 100%;
+  }
+
+  .skill-bar .btn {
+    flex: 1;
+  }
+
+  .skill-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding-bottom: 8px;
+  }
+
+  .skill-engines {
+    padding: 0 8px 0 36px;
+  }
+
+  .memory-editor .memory-text {
+    height: 48dvh;
+  }
+}

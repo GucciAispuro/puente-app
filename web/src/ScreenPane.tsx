@@ -8,7 +8,8 @@ import { ImageGeneration } from 'img-fx';
 import { Waiting } from './ui';
 import { t, tc } from './i18n';
 
-type Info = { available: boolean; port: number; platform: string; password: string | null };
+/** `saved` says a password is kept on the server; the password itself is only asked for at the moment of connecting. */
+type Info = { available: boolean; port: number; platform: string; saved: boolean };
 type Phase = 'idle' | 'connecting' | 'on';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
@@ -50,7 +51,7 @@ export default function ScreenPane() {
   // A stored password that the server refuses must not be offered again.
   const usedSaved = useRef(false);
 
-  const check = () => api<Info>('/api/screen').then(setInfo, () => setInfo({ available: false, port: 5900, platform: '', password: null }));
+  const check = () => api<Info>('/api/screen').then(setInfo, () => setInfo({ available: false, port: 5900, platform: '', saved: false }));
 
   useEffect(() => {
     check();
@@ -180,7 +181,7 @@ export default function ScreenPane() {
           ) : info.available ? (
             <>
               <p>{t("You see this machine's screen just as it is, with the same session open, and you control it with your mouse and keyboard. Disconnecting does not lock it.")}</p>
-              <button className="btn btn-primary" onClick={() => connect(info.password)}>
+              <button className="btn btn-primary" onClick={() => (info.saved ? api<{ password: string | null }>('/api/screen/credentials', {}).then((r) => connect(r.password), () => connect()) : connect())}>
                 <MonitorUp {...ICON} />
                 <span>{t('View the screen')}</span>
               </button>

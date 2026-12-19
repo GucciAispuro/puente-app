@@ -4,6 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import { codexBin, setCodexLogin } from './codex.mjs';
 import { agyBin, setAgyLogin } from './antigravity.mjs';
 import { claudeInstalled } from './claude.mjs';
+import { claudeLogin } from './claude-login.mjs';
 import { t } from './i18n.mjs';
 
 const cli = { codex: codexBin, antigravity: agyBin };
@@ -32,11 +33,23 @@ let recent;
 
 /** Share a check across open dialogs. Return only capability flags, never CLI output. */
 export function subscriptionStatus() {
-  if (recent && Date.now() - recent.at < 1500) return Promise.resolve({ ...recent.value, changed: false });
-  probing ??= Promise.all([check('codex'), check('antigravity')]).then(([codex, antigravity]) => {
+  if (recent && Date.now() - recent.at < 1500) return Promise.resolve(withLogin({ ...recent.value, changed: false }));
+  return probe().then(withLogin);
+}
+
+/** How the sign-in to Claude Code stands is read at the moment of answering, never from the shared check. */
+const withLogin = (value) => ({ ...value, claude: { ...value.claude, login: claudeLogin.current() } });
+
+/** Forget the shared check, after something changed an account. */
+export function forgetSubscriptionStatus() {
+  recent = undefined;
+}
+
+function probe() {
+  probing ??= Promise.all([check('codex'), check('antigravity'), claudeLogin.status()]).then(([codex, antigravity, claude]) => {
     const codexChanged = codex.auth === 'unknown' ? false : setCodexLogin(codex.auth !== 'signedOut');
     const agyChanged = antigravity.auth === 'unknown' ? false : setAgyLogin(antigravity.auth === 'signedIn');
-    const value = { codex, antigravity, claudeInstalled: claudeInstalled(), claudeApiConfigured: !!process.env.ANTHROPIC_API_KEY };
+    const value = { codex, antigravity, claude, claudeInstalled: claudeInstalled(), claudeApiConfigured: !!process.env.ANTHROPIC_API_KEY };
     recent = { at: Date.now(), value };
     return { ...value, changed: codexChanged || agyChanged };
   }).finally(() => { probing = undefined; });

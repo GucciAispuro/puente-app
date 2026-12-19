@@ -15,14 +15,28 @@ import { spawn, execFile } from 'node:child_process';
 import { db, save, uid, readTranscript, appendTranscript } from './store.mjs';
 import { filesNote } from './extras.mjs';
 import { t } from './i18n.mjs';
+import { locate } from './guard.mjs';
 import { geminiUsd } from './prices.mjs';
 import { recordUsage } from './usage.mjs';
 
 const WIN = process.platform === 'win32';
 const IDLE_MS = Number(process.env.PUENTE_IDLE_MINUTES || 30) * 60_000;
 
-/** What an Antigravity agent does without asking. There is no mode here that skips every check. */
-// 'bypass' is Puente's own: Antigravity runs in its 'auto' mode and Puente says yes to whatever it still asks.
+/**
+ * What an Antigravity agent does without asking the person.
+ *
+ * Antigravity only lets Puente in before an edit in its own "default" mode, by
+ * asking permission. In its "accept-edits" and "auto" modes it edits without
+ * asking anyone, and a file another agent holds would be changed with nothing
+ * in the way. So the session always runs in "default" (or "plan"), and the
+ * mode the person chose decides how Puente answers what Antigravity asks,
+ * after the check for held files:
+ *   default       a card for everything
+ *   accept-edits  yes to edits inside the project; a card for the rest
+ *   auto          the same as accept-edits, which is stricter than Antigravity's own "auto": commands get a card
+ *   bypass        yes to everything, except a held file and an edit that names no file
+ *   plan          Antigravity's own planning mode, unchanged
+ */
 export const AGY_MODES = ['default', 'accept-edits', 'auto', 'plan', 'bypass'];
 export const AGY_BYPASS = 'bypass';
 export const AGY_DEFAULT_MODE = 'default';
@@ -195,6 +209,31 @@ function asTool(u) {
   return { name: String(u.name || u.title || t('tool')), input: args && typeof args === 'object' ? args : {} };
 }
 
+/** The kinds of tool call that change files. */
+const CHANGES = new Set(['edit', 'delete', 'move']);
+
+/**
+ * Every file a tool call names: where it says it acts, what its content
+ * touches, and any argument that carries a path, which is how the place a
+ * file is moved to arrives. Antigravity does not document the names of those
+ * arguments, so they are recognised by what they are called, and an edit that
+ * names no file at all is shown to the person instead of being approved.
+ */
+export function filesOf(call) {
+  const found = new Set();
+  const add = (v) => {
+    if (typeof v === 'string' && v.trim()) found.add(v);
+    else if (Array.isArray(v)) v.forEach(add);
+  };
+  for (const loc of call?.locations || []) add(loc?.path);
+  for (const c of call?.content || []) if (c?.type === 'diff') add(c.path);
+  const args = call?.args || call?.rawInput;
+  if (args && typeof args === 'object') {
+    for (const [key, value] of Object.entries(args)) if (/path|file|target|dest|source|from|to$/i.test(key) && !/content|text|summary|line/i.test(key)) add(value);
+  }
+  return [...found];
+}
+
 // ---- one agent --------------------------------------------------------------------
 
 export class AntigravityRuntime {
@@ -207,7 +246,8 @@ export class AntigravityRuntime {
     this.byCall = new Map(); // Antigravity tool call id → transcript item
     this.pending = new Map(); // what waits for a person's yes or no
     this.held = new Set(); // files in this agent's hands during the current turn
-    this.cleared = new Set(); // edits a person approved, already checked against other agents
+    this.cleared = new Set(); // tool calls Antigravity asked about, already checked against other agents
+    this.reported = new Set(); // edits already recorded as done
     this.queue = [];
     this.running = false;
     this.phase = 'model';
@@ -308,16 +348,21 @@ export class AntigravityRuntime {
     this.acp = acp;
     this.applied = {};
     // Puente reads and writes nothing for it: Antigravity uses its own tools, and asks before the ones that change something.
-    await acp.call('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'puente', version: '1' } });
+    const hello = await acp.call('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'puente', version: '1' } });
+    // The project's channel as tools (claim, release, post, read), when this Antigravity says it takes MCP servers over HTTP. Puente's is on this machine only, behind the bridge's token.
+    const link = this.hub.bridge?.(this);
+    let mcpServers = hello?.agentCapabilities?.mcpCapabilities?.http === true && link ? [{ type: 'http', name: 'puente', url: link.url, headers: [{ name: 'Authorization', value: `Bearer ${link.token}` }] }] : [];
+    if (!mcpServers.length) this.withoutChannelTools();
+    this.channelTools = mcpServers.length > 0;
     let opened;
     if (a.sessionId) {
       // Pick the conversation up where it was. `load` is the older way and repeats the whole history first, which is already in the transcript.
       opened = await acp
-        .call('session/resume', { sessionId: a.sessionId, cwd, mcpServers: [] })
+        .call('session/resume', { sessionId: a.sessionId, cwd, mcpServers })
         .catch(async () => {
           this.replaying = true;
           try {
-            return await acp.call('session/load', { sessionId: a.sessionId, cwd, mcpServers: [] });
+            return await acp.call('session/load', { sessionId: a.sessionId, cwd, mcpServers });
           } finally {
             this.replaying = false;
           }
@@ -330,7 +375,14 @@ export class AntigravityRuntime {
         });
     }
     if (!opened) {
-      opened = await acp.call('session/new', { cwd, mcpServers: [] });
+      opened = await acp.call('session/new', { cwd, mcpServers }).catch((err) => {
+        // It said it takes them and then would not: the agent still has to work, without the tools.
+        if (acp.dead || !mcpServers.length) throw err;
+        mcpServers = [];
+        this.channelTools = false;
+        this.withoutChannelTools();
+        return acp.call('session/new', { cwd, mcpServers });
+      });
       a.sessionId = opened.sessionId;
     }
     const tier = opened?._meta?.antigravity?.tier?.name;
@@ -343,10 +395,18 @@ export class AntigravityRuntime {
     return acp;
   }
 
+  /** Said once per agent: this Antigravity cannot be handed the channel's tools. */
+  withoutChannelTools() {
+    if (this.agent.noChannelTools) return;
+    this.agent.noChannelTools = true;
+    this.note(t('This Antigravity does not take the tools Puente offers, so this agent cannot claim files or write on the channel itself. It is still told what others hold at the start of each turn, and Puente still stops it from changing a file another agent holds.'));
+  }
+
   /** Tell the session the model, thinking level and mode this agent is set to, when they are not what it has. */
   async configure(acp) {
     const a = this.agent;
-    const want = { model: a.model && a.model !== 'default' ? a.model : null, thought_level: a.effort || null, mode: a.permissionMode === AGY_BYPASS ? 'auto' : AGY_MODES.includes(a.permissionMode) ? a.permissionMode : AGY_DEFAULT_MODE };
+    // The session runs in the mode that asks, so that every edit passes by Puente first. See AGY_MODES.
+    const want = { model: a.model && a.model !== 'default' ? a.model : null, thought_level: a.effort || null, mode: a.permissionMode === 'plan' ? 'plan' : AGY_DEFAULT_MODE };
     // The model goes first: which thinking levels exist depends on it.
     for (const id of ['model', 'thought_level', 'mode']) {
       if (!want[id] || this.applied[id] === want[id]) continue;
@@ -433,6 +493,7 @@ export class AntigravityRuntime {
     this.byCall.clear();
     this.held.clear();
     this.cleared.clear();
+    this.reported.clear();
     if (outcome === 'interrupted') {
       this.note(this.declined ? t('Stopped because you denied the action') : t('Interrupted'));
       // What was waiting behind the turn was meant for the work that just got cancelled.
@@ -586,9 +647,18 @@ export class AntigravityRuntime {
     const file = kept?.input?.file_path;
     if (['Edit', 'Write', 'Delete'].includes(kept?.name) && file && u.status === 'completed') {
       if (this.turn && this.turn.files.size < 60) this.turn.files.add(relative(file));
-      // In the modes that do not ask before an edit, the server hears about it afterwards, once.
+      // An edit that was never asked about got past Puente: the CLI's own permission rules let it through. It is reported afterwards, and the agent says it cannot be counted on to be stopped.
       if (!this.cleared.has(id)) {
         this.cleared.add(id);
+        if (!this.agent.unguarded) {
+          this.agent.unguarded = "Antigravity's own permission rules let an edit through without asking";
+          this.note(t("Antigravity changed {file} without asking: its own permission rules allow it. Puente cannot stop such a change before it happens, and will say so afterwards when the file is another agent's.", { file: path.basename(file) }), 'error');
+          this.changed();
+        }
+      }
+      // Whether it was asked about or not, the change is recorded, and said on the channel when the file was someone else's.
+      if (!this.reported.has(id)) {
+        this.reported.add(id);
         this.hub.touched?.(this, file);
       }
     }
@@ -604,22 +674,51 @@ export class AntigravityRuntime {
     const pick = (...kinds) => options.find((o) => kinds.includes(o.kind))?.optionId;
     const answer = (optionId) => (optionId ? { outcome: { outcome: 'selected', optionId } } : { outcome: { outcome: 'cancelled' } });
     const { name, input } = asTool(call);
-    // An edit to a file another agent holds is turned down before a person is asked.
-    if ((call.kind === 'edit' || call.kind === 'delete') && input.file_path) {
+    const yes = () => Promise.resolve(answer(pick('allow_once', 'allow_always')));
+    const changes = CHANGES.has(call.kind);
+    const files = changes ? filesOf(call) : [];
+    // It asked, so Puente saw it before it happened.
+    if (call.toolCallId) this.cleared.add(call.toolCallId);
+    // A change to a file another agent holds is turned down before a person is asked, in every mode. Every file the call names counts: the one moved and where it goes, each of several.
+    for (const file of files) {
       let why = null;
+      let failed = false;
       try {
-        why = this.hub.guard?.(this, input.file_path);
+        why = this.hub.guard?.(this, file);
       } catch (err) {
+        // A check that fails is a no: the edit must not go ahead unchecked.
         console.error(`[${this.agent.id}] edit guard failed`, err);
+        failed = true;
+        why = String(err?.message || err);
       }
       if (why) {
-        this.note(t('Puente did not let Antigravity change {file}: another agent holds it.', { file: path.basename(input.file_path) }));
+        const shown = path.basename(file);
+        this.note(failed || !/held by agent|changing this same file/.test(why) ? t('Puente did not let Antigravity change {file}: it could not check whether another agent holds it.', { file: shown }) : t('Puente did not let Antigravity change {file}: another agent holds it.', { file: shown }));
         return Promise.resolve(answer(pick('reject_once', 'reject_always')));
       }
-      this.cleared.add(call.toolCallId);
     }
-    // Without permissions: the answer is yes, and no card is shown. What another agent holds was already turned down above.
-    if (this.agent.permissionMode === AGY_BYPASS) return Promise.resolve(answer(pick('allow_once', 'allow_always')));
+    // A command that plainly writes to a held path is turned down the same way.
+    if (call.kind === 'execute' && input.command) {
+      let why = null;
+      try {
+        why = this.hub.guardCommand?.(this, input.command, this.cwd()) || null;
+      } catch (err) {
+        console.error(`[${this.agent.id}] command guard failed`, err);
+        why = String(err?.message || err);
+      }
+      if (why) {
+        this.note(t('Puente did not let Antigravity run a command that writes to a file another agent holds: {command}', { command: oneLine(input.command, 120) }));
+        return Promise.resolve(answer(pick('reject_once', 'reject_always')));
+      }
+    }
+    // What the person chose decides the rest. A change that names no file cannot be checked against anything, so it is theirs to decide in every mode.
+    const mode = this.agent.permissionMode;
+    const nameless = changes && !files.length;
+    if (!nameless) {
+      if (mode === AGY_BYPASS) return yes();
+      // Edits inside the project go ahead; a command, or an edit somewhere else, gets a card.
+      if ((mode === 'accept-edits' || mode === 'auto') && changes && files.every((file) => locate(this.cwd(), file).where === 'inside')) return yes();
+    }
     return new Promise((resolve) => {
       const id = uid();
       const req = { id, toolName: name, input, title: '', description: String(call.args?.toolSummary || ''), reason: '', blockedPath: '', canAlways: !!pick('allow_always'), alwaysLabel: '', ts: Date.now() };

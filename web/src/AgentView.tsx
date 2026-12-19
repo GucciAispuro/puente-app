@@ -156,6 +156,11 @@ function Header({ agent, project, home }: { agent: Agent; project: Project; home
             </button>
           )}
           <span className={`state state-${agent.status}`}>{STATUS_LABEL[agent.status]}</span>
+          {agent.unguarded && (
+            <span className="unguarded" title={t('Puente could not get this engine to ask before it changes a file, so it cannot stop it from changing one another agent holds. It still reports such a change afterwards, on the board. Reason: {why}', { why: agent.unguarded })}>
+              {t('Not blocked')}
+            </span>
+          )}
           {holding && (
             <span className="holding" title={holding.paths.length ? holding.paths.join('\n') : t('No paths')}>
               {t('Holding: {what}', { what: holding.what })}

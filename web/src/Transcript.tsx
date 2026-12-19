@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm';
 import { Bot, Check, ChevronRight, CircleDashed, FilePlus2, FileText, Globe, Layers, ListChecks, Pencil, Plug, Search, Terminal, Wrench, X, Ban, Brain, Square, SquareCheck } from 'lucide-react';
 import { fmtBytes, fmtCost, fmtDuration, fmtTokens, shortPath, findCodexModel } from './format';
 import { Dialog, Orb } from './ui';
-import { get, useStore, type Item } from './store';
+import { get, openModal, useStore, type Item } from './store';
 import { t, tc } from './i18n';
 
 const ICON = { size: 16, strokeWidth: 1.5 } as const;
@@ -492,6 +492,11 @@ export const TranscriptItem = memo(function TranscriptItem({ item }: { item: Ite
       return (
         <div className={`item note ${item.tone === 'error' ? 'note-error' : ''}`}>
           <span>{item.text}</span>
+          {item.action === 'claude-login' && (
+            <button className="btn btn-primary note-action" onClick={() => openModal({ kind: 'subscriptions', signIn: 'claude' })}>
+              {t('Sign in again')}
+            </button>
+          )}
         </div>
       );
     case 'result':

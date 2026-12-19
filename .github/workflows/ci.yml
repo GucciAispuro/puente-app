@@ -1,0 +1,64 @@
+# Every push and pull request: install exactly what the lockfile says, then the
+# checks a person runs before handing work in, on the three systems Puente
+# runs on. Nothing here needs an account or a secret: the engines are stood in
+# for by local programs (test/helpers).
+name: CI
+
+on:
+  push:
+  pull_request:
+  # The mutation tests take hours on a hosted runner: by hand, and once a week.
+  workflow_dispatch:
+  schedule:
+    - cron: '17 9 * * 1'
+
+# This workflow only reads the repository. It publishes nothing and writes nowhere.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.event_name != 'schedule'
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run i18n
+      - run: npm run build
+      - run: npm test
+      # Coverage of the modules that guard access, state and held files, with the thresholds in package.json.
+      - run: npm run test:coverage
+
+  mutation:
+    name: mutation
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Breaks below the score set in stryker.config.json.
+      - run: npm run test:mutation
