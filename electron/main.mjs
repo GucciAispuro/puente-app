@@ -125,7 +125,7 @@ function refreshTray() {
       { label: t('Quit Puente'), click: () => app.quit() },
     ]),
   );
-  tray.setToolTip(parts.join(' · ') || 'Puente');
+  tray.setToolTip([`Puente ${app.getVersion()}`, ...parts].join(' · '));
   if (mac) {
     tray.setTitle(status.attention ? ` ${status.attention}` : '');
     app.dock?.setBadge(status.attention ? String(status.attention) : '');

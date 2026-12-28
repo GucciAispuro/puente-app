@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react';
 const target = `http://127.0.0.1:${process.env.PUENTE_PORT || 4517}`;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const manifest = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8'));
 
 /**
  * Writes dist/THIRD_PARTY_LICENSES.txt: every package whose code ends up in the
@@ -42,7 +43,7 @@ function thirdPartyLicenses(): Plugin {
         const found = [...file.matchAll(/[\\/]node_modules(?:\.nosync)?[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/g)].pop();
         if (found?.index !== undefined) dirs.add(file.slice(0, found.index + found[0].length));
       }
-      const runtime = Object.keys(JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).dependencies || {});
+      const runtime = Object.keys(manifest.dependencies || {});
       for (const name of [...runtime, '@openai/codex']) dirs.add(path.join(here, 'node_modules', name));
       const found = new Map<string, NonNullable<ReturnType<typeof describe>>>();
       for (const dir of dirs) {
@@ -63,6 +64,7 @@ function thirdPartyLicenses(): Plugin {
 
 export default defineConfig({
   root: 'web',
+  define: { 'import.meta.env.PUENTE_VERSION': JSON.stringify(manifest.version) },
   plugins: [react(), thirdPartyLicenses()],
   // noVNC uses top-level await, which the dev server's dependency pre-bundle rejects below es2022.
   optimizeDeps: { esbuildOptions: { target: 'es2022' } },

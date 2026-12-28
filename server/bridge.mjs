@@ -8,6 +8,7 @@
 // The Claude → Codex call goes through Puente's permission card like any
 // other tool, so a person sees the request before it runs. The Codex → Claude
 // call cannot ask anyone, so that consultation is read-only by construction.
+import { VERSION } from './version.mjs';
 import crypto from 'node:crypto';
 import { claudeLaunch } from './claude.mjs';
 import { createSdkMcpServer, tool, query } from '@anthropic-ai/claude-agent-sdk';
@@ -59,7 +60,7 @@ export function toolsFor(rt, more = []) {
   if (codex) tools.push(codex);
   // Tools only some agents get, such as the one that answers the glasses.
   tools.push(...more);
-  return createSdkMcpServer({ name: 'puente', version: '0.1.0', tools });
+  return createSdkMcpServer({ name: 'puente', version: VERSION, tools });
 }
 
 // ---- Claude Code → Codex ----------------------------------------------------------
@@ -260,7 +261,7 @@ export async function handleBridge(req, res, rt) {
   const channelOnly = rt.agent.engine === 'antigravity';
   switch (msg.method) {
     case 'initialize':
-      return reply({ protocolVersion: msg.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'puente', version: '0.1.0' } });
+      return reply({ protocolVersion: msg.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'puente', version: VERSION } });
     case 'ping':
       return reply({});
     case 'tools/list':

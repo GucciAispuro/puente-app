@@ -30,6 +30,8 @@
   "ignorePatterns": [
     "web",
     "dist",
+    "build",
+    "coverage",
     "release",
     "docs",
     "electron",

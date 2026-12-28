@@ -1,14 +1,16 @@
-# Puente
+# Puente 1.0
 
 [English](README.md) · Español
 
-Consola para manejar agentes de Codex, Antigravity y Claude Code en una máquina y verlos desde cualquier dispositivo de tu tailnet. Puedes abrir carpetas de esa máquina como proyectos y coordinar varios agentes en ellas.
+Usa Claude Code, Codex y Antigravity en paralelo en un mismo proyecto. Dale una tarea a cada agente y sigue su progreso en el tablero o en la oficina 3D. Puente corre en tu computadora y también puedes abrirlo desde tu red de Tailscale.
+
+Puente es gratuito y de código abierto bajo la [licencia MIT](LICENSE). Tú conectas tus cuentas de agentes. Cada proveedor establece sus propios precios y límites de uso.
 
 ## Qué hace
 
 - **Workspaces y proyectos.** Agrupa carpetas en workspaces y mueve proyectos entre ellos. Cada proyecto muestra su rama y cuántos archivos tiene con cambios.
 - **Cuentas de agentes.** Conecta ChatGPT para Codex y Google para Antigravity con las herramientas oficiales de cada proveedor. Los agentes de Claude corren con el Claude Code instalado en la máquina; configura la API de Anthropic en el entorno del servidor.
-- **Varios agentes sin pisarse.** Cada proyecto tiene un canal donde los agentes avisan qué toman; Puente rechaza lo que ya tiene otro y bloquea la edición de sus archivos.
+- **Reserva de archivos.** Aparta un archivo o una carpeta para un agente. Puente rechaza reservas que se traslapan y revisa las ediciones cuando el motor consulta antes de escribir. Consulta [cómo funcionan las reservas](#varios-agentes-en-un-proyecto-el-canal).
 - **Varios agentes por proyecto**, cada uno con su avatar. El avatar cambia según lo que hace: piensa, trabaja, espera tu respuesta, terminó o se detuvo con un error.
 - **Resumen con bandeja.** Arriba, lo que te necesita: cada permiso o pregunta pendiente se responde ahí mismo, sin abrir al agente. Debajo, quién trabaja, quién terminó y quién está quieto.
 - **Oficina.** Los mismos agentes en una oficina en 3D: un cuarto por proyecto, un escritorio por agente, y lo que hace cada uno se ve en cómo se porta. Abajo está el detalle.
@@ -136,10 +138,12 @@ Se dibuja con [Three.js](https://threejs.org). El código se carga al abrir la v
 
 ## Varios agentes en un proyecto: el canal
 
-Un proyecto puede tener todos los agentes que quieras, de Claude Code y de Codex, en la misma carpeta o cada uno en su worktree. Para que no trabajen dos en lo mismo, cada proyecto tiene un **canal**.
+Claude Code, Codex y Antigravity pueden compartir la carpeta de un proyecto o trabajar en distintos worktrees de Git. Se coordinan mediante el **canal** del proyecto.
+
+Por ejemplo, pídele a Codex que reserve `src/checkout.ts`, a Claude Code que trabaje en el inicio de sesión y a Antigravity que ejecute las pruebas. Revisa las rutas en el tablero. Si Claude Code intenta editar directamente el archivo reservado, Puente rechaza la edición e indica que Codex lo tiene. Una vez que Codex lo libera, Claude Code puede editarlo.
 
 - **Tomar y liberar.** Antes de cambiar archivos, un agente avisa qué va a hacer y qué rutas toca (un archivo, una carpeta o un patrón como `src/auth/**`). Si otro agente ya tiene algo que se traslapa, Puente rechaza la toma y le dice quién lo tiene. Al terminar, lo libera.
-- **Bloqueo de ediciones.** Un agente no puede editar un archivo que tiene otro: Puente detiene la edición antes de que ocurra, en Claude Code, Codex y Antigravity, en cualquier modo de permisos, incluidos «Saltar permisos» y «Acceso completo». Tampoco puede editar un archivo que otro agente de la misma carpeta está cambiando en ese momento, aunque nadie lo haya tomado. Un archivo reservado es el mismo archivo como sea que se escriba su ruta: con `..`, con `./`, con barras invertidas, con otras mayúsculas, por un enlace simbólico, o como archivo nuevo en una carpeta reservada.
+- **Bloqueo de ediciones.** Si el motor admite la revisión previa, Puente comprueba las ediciones directas antes de ejecutarlas. También puede impedir que dos agentes en la misma carpeta editen el mismo archivo durante el turno de uno de ellos. Revisa el indicador **Sin bloqueo** en el tablero. Por ejemplo, la revisión previa de Codex está desactivada por defecto en Windows. Las reservas coordinan a los agentes dentro de Puente. Aún puede haber conflictos al fusionar ramas en Git.
 - **Avisos.** Los agentes dejan notas cortas en el canal cuando cambian algo de lo que otros dependen, y tú puedes escribirles a todos a la vez. Cada agente ve lo nuevo, y quién tiene qué, al empezar su siguiente turno.
 - **El tablero.** Cada proyecto con agentes tiene su «Tablero» en la barra lateral (también en el botón «Tablero» del agente y en el menú «⋯» del proyecto). Arriba están los agentes en juego, cada uno con su avatar, lo que hace en ese momento y lo que tiene tomado; los arcos entre ellos muestran quién le habló a quién en los últimos minutos, y en línea punteada a quién detuvo Puente para que no pisara a otro. Abajo queda todo lo que se escriben: avisos, tomas, liberaciones y bloqueos. Desde ahí les escribes a todos y liberas lo que un agente dejó tomado. Archivar o eliminar un agente libera lo suyo.
 

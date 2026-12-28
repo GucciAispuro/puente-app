@@ -194,3 +194,21 @@ test('Antigravity is refused when the check throws', async () => {
   assert.deepEqual(answer, { outcome: { outcome: 'selected', optionId: 'no' } });
   assert.equal(rt.pending.size, 0, 'the person was asked');
 });
+
+test('Claude Code can edit checkout only after Codex releases it', () => {
+  const projectId = 'checkout';
+  const codex = { id: 'codex', title: 'Codex', projectId };
+  const claude = { id: 'claude', title: 'Claude Code', projectId };
+  const check = (agent, file) => guard.checkEdit({ root: proj, file, agentId: agent.id, claims: channel.claimsOf(projectId) });
+  const rt = new Runtime(claude, { guard: (who, file) => check(who.agent, file).reason });
+  const edit = (file) => rt.guardEdit({ tool_name: 'Edit', tool_input: { file_path: path.join(proj, file) } });
+
+  assert.equal(channel.claim(projectId, codex, proj, 'Fix checkout', ['checkout.ts']).ok, true);
+  const denied = edit('checkout.ts').hookSpecificOutput;
+  assert.equal(denied.permissionDecision, 'deny');
+  assert.match(denied.permissionDecisionReason, /Codex/);
+  assert.equal(check(codex, 'checkout.ts').allow, true);
+  assert.equal(edit('login.ts').continue, true);
+  assert.equal(channel.release(projectId, codex.id), true);
+  assert.equal(edit('checkout.ts').continue, true);
+});

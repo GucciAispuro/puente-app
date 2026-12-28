@@ -42,6 +42,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run i18n
       - run: npm run build
+      - run: npm run check:version
       - run: npm test
       # Coverage of the modules that guard access, state and held files, with the thresholds in package.json.
       - run: npm run test:coverage

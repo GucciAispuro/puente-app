@@ -1,14 +1,16 @@
-# Puente
+# Puente 1.0
 
 English · [Español](README.es.md)
 
-A console for running Codex, Antigravity and Claude Code agents on one machine and watching them from any device on your tailnet. You can open folders on that machine as projects and coordinate several agents in them.
+Run Claude Code, Codex and Antigravity side by side on one project. Give each agent a task and follow their progress on the project board or in the 3D office. Puente runs on your computer and you can also reach it from your tailnet.
+
+Puente is free and open source under the [MIT licence](LICENSE). You supply the agent accounts. Each provider sets its own usage limits and prices.
 
 ## What it does
 
 - **Workspaces and projects.** Group folders into workspaces and move projects between them. Each project shows its branch and how many files have changes.
 - **Agent accounts.** Connect ChatGPT for Codex and Google for Antigravity with each provider's official tools. Claude agents run on the Claude Code installed on the machine; set up the Anthropic API in the server's environment.
-- **Several agents without stepping on each other.** Each project has a channel where agents announce what they are claiming; Puente rejects a claim on something another agent already holds and blocks edits to that agent's files.
+- **File claims.** Reserve a file or folder for one agent. Puente refuses overlapping claims and checks edits when the engine asks before writing. See [how claims work](#several-agents-in-one-project-the-channel).
 - **Several agents per project**, each with its own avatar. The avatar changes with what the agent is doing: thinking, working, waiting for your answer, done, or stopped with an error.
 - **Overview with an inbox.** At the top, what needs you: every pending permission or question is answered right there, without opening the agent. Below, who is working, who is done and who is idle.
 - **Office.** The same agents in a 3D office: one room per project, one desk per agent, and what each one is doing shows in how it behaves. Details are below.
@@ -136,10 +138,12 @@ It is drawn with [Three.js](https://threejs.org). The code is loaded when the vi
 
 ## Several agents in one project: the channel
 
-A project can have as many agents as you like, Claude Code and Codex, in the same folder or each in its own worktree. So that no two of them work on the same thing, each project has a **channel**.
+Claude Code, Codex and Antigravity can share a project folder or work in separate Git worktrees. They coordinate through the project's **channel**.
+
+For example, ask Codex to claim `src/checkout.ts`, Claude Code to work on login, and Antigravity to run tests. Check the paths on the Board. If Claude Code tries a direct edit on the claimed checkout file, Puente refuses it and names Codex as the holder. Once Codex releases the file, Claude Code can edit it.
 
 - **Claim and release.** Before changing files, an agent announces what it is going to do and which paths it touches (a file, a folder or a pattern such as `src/auth/**`). If another agent already holds something that overlaps, Puente rejects the claim and tells it who has it. When it is done, it releases it.
-- **Edit blocking.** An agent cannot edit a file another agent holds: Puente stops the edit before it happens, on Claude Code, Codex and Antigravity, in every permission mode, "Bypass permissions" and "Full access" included. Nor can it edit a file that another agent in the same folder is changing at that moment, even if nobody has claimed it. A held file is the same file however its path is written: with `..`, with `./`, with backslashes, in other capitals, through a symbolic link, or as a new file in a held folder.
+- **Edit blocking.** Puente checks direct edits before they run when the engine supports the check. It can also stop a second agent in the same folder from editing a file during the first agent's turn. Check the **Not blocked** indicator on the Board. For example, the Codex check is off by default on Windows. A claim coordinates agents inside Puente and cannot guarantee conflict-free Git merges.
 - **Notices.** Agents leave short notes in the channel when they change something others depend on, and you can write to all of them at once. Each agent sees what is new, and who has what, at the start of its next turn.
 - **The board.** Every project with agents has its "Board" in the sidebar (also on the agent's "Board" button and in the project's "⋯" menu). At the top are the agents in play, each with its avatar, what it is doing right now and what it has claimed; the arcs between them show who talked to whom in the last few minutes, and a dotted line shows whom Puente stopped so it would not step on another. Below is everything they write to each other: notices, claims, releases and blocks. From there you write to all of them and release what an agent left claimed. Archiving or deleting an agent releases what it held.
 

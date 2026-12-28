@@ -8,6 +8,7 @@
 // One AntigravityRuntime per agent, with the same surface as the other two
 // engines. Like Claude Code and unlike Codex, this one stops and asks before
 // an edit or a command, and the answer comes from a person in Puente.
+import { VERSION } from './version.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -348,7 +349,7 @@ export class AntigravityRuntime {
     this.acp = acp;
     this.applied = {};
     // Puente reads and writes nothing for it: Antigravity uses its own tools, and asks before the ones that change something.
-    const hello = await acp.call('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'puente', version: '1' } });
+    const hello = await acp.call('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'puente', version: VERSION } });
     // The project's channel as tools (claim, release, post, read), when this Antigravity says it takes MCP servers over HTTP. Puente's is on this machine only, behind the bridge's token.
     const link = this.hub.bridge?.(this);
     let mcpServers = hello?.agentCapabilities?.mcpCapabilities?.http === true && link ? [{ type: 'http', name: 'puente', url: link.url, headers: [{ name: 'Authorization', value: `Bearer ${link.token}` }] }] : [];

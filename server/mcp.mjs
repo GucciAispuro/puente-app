@@ -10,6 +10,7 @@
 // Transport: MCP's Streamable HTTP, answering every request with plain JSON.
 // It has its own Bearer token, because an MCP client is not a browser: it has
 // no cookie and sends no Origin.
+import { VERSION } from './version.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -174,7 +175,7 @@ function answer(msg, puente) {
       return reply({
         protocolVersion: VERSIONS.includes(msg.params?.protocolVersion) ? msg.params.protocolVersion : VERSIONS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: 'puente', title: 'Puente', version: '0.1.0' },
+        serverInfo: { name: 'puente', title: 'Puente', version: VERSION },
         instructions: INSTRUCTIONS,
       });
     case 'ping':

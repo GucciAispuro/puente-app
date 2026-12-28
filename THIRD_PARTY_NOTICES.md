@@ -6,6 +6,9 @@ the external components. The exact versions of the dependencies are in
 `dist/THIRD_PARTY_LICENSES.txt` with the licence text of every package that goes into
 the web bundle or that the server loads.
 
+Puente 1.0 runs on your machine. Each agent uses its own provider account.
+The MIT licence for Puente does not include model access or usage credits.
+
 | Component | Licence or terms |
 | --- | --- |
 | Stageshow, Benji Taylor | MIT. [Licence](web/src/stageshow/LICENSE) · [The kit's notices](web/src/stageshow/NOTICE.md) |

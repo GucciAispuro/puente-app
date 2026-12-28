@@ -64,3 +64,11 @@ Feature: A check that fails refuses the edit
     Given the check for held files fails with an error
     When Antigravity asks to edit a file
     Then the request is rejected without asking the person
+
+Feature: Agents coordinate edits in a shared project
+  Scenario: Claude Code can edit checkout only after Codex releases it
+    Given Codex has claimed "checkout.ts" in the project
+    When Claude Code tries to edit "checkout.ts"
+    Then the edit is denied and names Codex as the holder
+    And Codex can edit "checkout.ts" while Claude Code works on "login.ts"
+    And Claude Code can edit "checkout.ts" after Codex releases it

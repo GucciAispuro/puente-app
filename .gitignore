@@ -1,6 +1,9 @@
 node_modules
 dist
 /release/
+/coverage/
+/puente-*.tgz
+*.tsbuildinfo
 .dev-home
 .DS_Store
 node_modules.nosync

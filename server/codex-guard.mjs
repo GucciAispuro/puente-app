@@ -15,6 +15,7 @@
 // When Codex does not list the hook as trusted (another version, a failure),
 // Puente does not pretend: the caller is told this Codex cannot be blocked,
 // and says so to the person.
+import { VERSION } from './version.mjs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -93,7 +94,7 @@ export function listHooks({ bin, overrides, cwd, env = process.env, timeoutMs = 
         }
       }
     });
-    say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'puente', version: '0.1.0' } } });
+    say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'puente', version: VERSION } } });
   });
 }
 
