@@ -309,6 +309,7 @@ Lo que no puede hacer, a propósito: aprobar un permiso, responder una pregunta 
 - Los agentes de Claude Code que lanza empiezan siempre en «Pedir permiso», sin heredar el modo de otro agente.
 - No lanza agentes de Codex. Codex no puede pedir permiso: edita archivos y corre comandos por su cuenta, así que solo los creas tú, en la interfaz.
 - Mientras un agente espera una aprobación o una respuesta tuya, no acepta mensajes por MCP.
+- Un agente en un modo que actúa sin preguntar («Sin permisos», «Automático» en Claude Code, Codex con acceso total) no recibe mensajes por MCP: nadie aprobaría lo que el mensaje le haga hacer.
 - Los mensajes que empiezan con `/` se rechazan, porque un comando de Claude Code puede traer herramientas ya aprobadas.
 - En la conversación, lo que llegó por MCP aparece marcado como «Escrito por otro agente, vía MCP», y el panel lista las llamadas recientes (también en `~/.puente/mcp.log`).
 
@@ -455,6 +456,9 @@ Quien abre Puente puede ejecutar comandos en esa máquina con tu usuario: a trav
 - La pestaña «Pantalla» solo se conecta al servidor VNC de la propia máquina, nunca a otra dirección. Si guardas su contraseña para no escribirla en cada dispositivo, queda en `~/.puente/screen.json`; el usuario y la contraseña de una cuenta (lo que pide macOS) nunca se guardan.
 - Reiniciar y suspender la máquina solo se ejecutan con una confirmación que lleva el nombre del equipo.
 - El modo «Sin permisos» pide confirmación y nunca se hereda a agentes nuevos.
+- **La configuración propia de una carpeta espera tu sí.** Un repositorio puede traer hooks y servidores MCP que ejecutan programas en cuanto arranca un agente, antes de cualquier tarjeta de permiso. Cuando agregas o clonas una carpeta, Puente te pregunta si confías en ella. Mientras no digas que sí, Claude Code arranca sin el `CLAUDE.md`, los ajustes, los hooks y los servidores MCP de la carpeta, y Antigravity, que no puede dejarlos fuera, no arranca. Codex no corre los hooks de una carpeta en la que no confía. Las carpetas que creas en Puente, y las que ya tenías antes de que Puente preguntara, cuentan como de confianza. La confianza se da solo en la interfaz.
+- Confiar en una carpeta se refiere a lo que ejecuta por sí sola. El agente igual lee sus archivos, y un archivo puede intentar convencerlo de algo: con código que no conoces, deja al agente en «Pedir permiso» y lee lo que apruebas.
+- **Las imágenes de una respuesta son enlaces.** Cargar una de otro servidor le entregaría lo que lleve su dirección, así que la página solo carga imágenes del propio Puente.
 
 ## Desarrollo
 

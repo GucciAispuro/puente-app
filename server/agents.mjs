@@ -10,6 +10,7 @@ import { t } from './i18n.mjs';
 import { needsClaudeLogin } from './claude-login.mjs';
 import { query, listSessions, getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { db, save, uid, readTranscript, appendTranscript, writeTranscript } from './store.mjs';
+import { isTrusted, settingSourcesFor } from './trust.mjs';
 import { recordClaude } from './usage.mjs';
 
 const RESULT_LIMIT = 12_000;
@@ -149,11 +150,13 @@ export class Runtime {
     const cwd = this.cwd();
     if (!cwd) throw new Error(t("This agent's project no longer exists"));
     this.closed = false;
-    this.queue = [];
+    // Each process has its own queue: one that was just stopped wakes up after the next has started, and must not take its messages.
+    const queue = [];
+    this.queue = queue;
     const self = this;
     async function* input() {
-      while (!self.closed) {
-        while (self.queue.length) yield self.queue.shift();
+      while (!self.closed && self.queue === queue) {
+        while (queue.length) yield queue.shift();
         await new Promise((r) => (self.wake = r));
       }
     }
@@ -161,7 +164,7 @@ export class Runtime {
       ...claudeLaunch(),
       cwd,
       includePartialMessages: true,
-      settingSources: ['user', 'project', 'local'],
+      settingSources: settingSourcesFor(a),
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       permissionMode: a.permissionMode || 'default',
       canUseTool: (name, toolInput, o) => this.askPermission(name, toolInput, o),
@@ -169,6 +172,7 @@ export class Runtime {
     };
     if (a.permissionMode === 'bypassPermissions') options.allowDangerouslySkipPermissions = true;
     this.bypassAtLaunch = a.permissionMode === 'bypassPermissions';
+    this.trustedAtLaunch = isTrusted(a);
     if (a.model && a.model !== 'default') options.model = a.model;
     if (a.effort) options.effort = a.effort;
     if (a.sessionId) options.resume = a.sessionId;
@@ -280,6 +284,8 @@ export class Runtime {
       this.note(t('There is no conversation to compact yet'));
       return;
     }
+    // The folder was trusted after this process started: a new one picks the conversation up with the folder's configuration on.
+    if (this.q && !this.running && !this.pending.size && this.trustedAtLaunch !== isTrusted(a)) this.stop();
     this.start();
     if (!isCompact) {
       this.addItem({ kind: 'user', text, ...(images.length ? { images: images.map((i) => i.name) } : {}), ...(files.length ? { files: files.map(({ name, label, size }) => ({ name, label, size })) } : {}), ...(via ? { via } : {}) });

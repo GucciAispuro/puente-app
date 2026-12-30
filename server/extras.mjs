@@ -217,7 +217,7 @@ export function tailnetHosts(appPort, fresh = false) {
 const DIFF_LIMIT = 400_000;
 
 export async function changes(dir) {
-  const git = (args) => run('git', ['-C', dir, ...args]);
+  const git = (args) => run('git', ['-C', dir, '-c', 'core.fsmonitor=false', ...args]);
   const status = await git(['status', '--porcelain=v1', '-uall']);
   if (!status.ok) return { git: false, files: [], diff: '' };
   const files = status.stdout

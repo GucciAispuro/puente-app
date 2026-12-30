@@ -20,6 +20,7 @@ import { LEGACY_USD_PER_TOKEN, LEGACY_GEMINI_USD_PER_TOKEN } from './prices.mjs'
 import { onChannelChange, channelView, channelViews, briefFor, claimsOf, postToChannel, release, forgetAgent, deleteChannel, noteCollision, noteBlocked, covers } from './channel.mjs';
 import { checkCommand, checkEdit, locate, REASONS } from './guard.mjs';
 import { createAccess, startupRefusal } from './access.mjs';
+import { keepTrusted } from './trust.mjs';
 import { remoteStatus, setRemote, tailnetHosts, tailnetIdentity, frameAncestors, changes, recentFolders, openOnHost, saveImages, saveFiles, uploadPath } from './extras.mjs';
 import { findFolders, reposByRemote } from './find.mjs';
 import { githubRepos, cloneRepo } from './github.mjs';
@@ -49,6 +50,7 @@ const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist
 
 // Agents saved before the plush avatars get one now, and keep it.
 if (upgradeAvatars(db.agents)) save();
+if (keepTrusted(db.projects)) save();
 
 // ---- access control --------------------------------------------------------
 // The console can run commands on this machine, so it only answers to names
@@ -420,7 +422,8 @@ const hub = {
 // files are not on disk yet (cloud-synced folders) can block git for minutes.
 const git = (cwd, args) =>
   new Promise((resolve) => {
-    execFile('git', ['-C', cwd, ...args], { timeout: 8000, killSignal: 'SIGKILL', maxBuffer: 4 << 20, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (err, stdout, stderr) =>
+    // A folder's own git settings can name a program to run on every status. Not from here.
+    execFile('git', ['-C', cwd, '-c', 'core.fsmonitor=false', ...args], { timeout: 8000, killSignal: 'SIGKILL', maxBuffer: 4 << 20, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (err, stdout, stderr) =>
       resolve({ ok: !err, stdout: stdout || '', stderr: stderr || '' }),
     );
   });
@@ -799,7 +802,7 @@ const handlers = {
       broadcastMeta();
       return send(ws, { t: 'created', kind: 'project', id: existing.id });
     }
-    const project = { id: uid(), workspaceId, name: String(name || path.basename(dir)).slice(0, 80), path: dir, git: null };
+    const project = { id: uid(), workspaceId, name: String(name || path.basename(dir)).slice(0, 80), path: dir, git: null, trusted: false };
     db.projects.push(project);
     save();
     broadcastMeta();
@@ -815,6 +818,14 @@ const handlers = {
   /** Put a project on one of the AI Micro's keys (0 to 5), or take it off with null. */
   microAssign(ws, { projectId, slot }) {
     micro.assign(String(projectId || ''), slot === null ? null : Number(slot));
+    broadcastMeta();
+  },
+  /** The person says the folder is theirs or known: its own configuration for the engines counts from the next message on. Only from the interface. */
+  trustProject(ws, { id }) {
+    const p = db.projects.find((x) => x.id === id);
+    if (!p) return;
+    p.trusted = true;
+    save();
     broadcastMeta();
   },
   pinProject(ws, { id, pinned }) {
@@ -972,6 +983,10 @@ const liveAgent = (agentId) => {
   return runtime(agent.id);
 };
 
+// The modes in which a command runs outside any sandbox with nobody asked. A message from outside would be obeyed with no person in between.
+const UNASKED = new Set(['bypassPermissions', 'auto', 'danger-full-access', 'bypass']);
+const actsUnasked = (a) => UNASKED.has(a.permissionMode) && !(a.engine === 'antigravity' && a.permissionMode === 'auto');
+
 const mcpSurface = {
   projects: () => db.projects.map((p) => ({ id: p.id, name: p.name, path: p.path, workspace: db.workspaces.find((w) => w.id === p.workspaceId)?.name || '', branch: p.git?.branch || '', uncommitted_files: p.git?.dirty ?? null })),
   agents: (projectId) => publicAgents().filter((a) => !a.archived && (!projectId || a.projectId === projectId)).map(mcpAgent),
@@ -987,6 +1002,7 @@ const mcpSurface = {
   },
   send(agentId, message, via = 'mcp') {
     const rt = liveAgent(agentId);
+    if (actsUnasked(rt.agent)) throw new Error('This agent runs commands without asking anyone, so it takes no messages from other programs or agents: nobody would approve what the message makes it do. Its owner can write to it in Puente, or give it a mode that asks.');
     // While a person has something to decide, nothing else gets in line: a queued "go ahead" would be read by the agent right after a rejection and make it ask again.
     if (rt.pending.size) throw new Error('This agent is waiting for a person to approve or answer something in Puente. It takes no messages until that is settled there.');
     rt.send(message, [], { via });
@@ -1324,7 +1340,7 @@ async function api(req, res, url) {
     }
     let warning = '';
     if (body.git && !(await git(dir, ['init', '-q'])).ok) warning = t('The folder was created, but git could not start the repository');
-    const project = { id: uid(), workspaceId: body.workspaceId, name, path: dir, git: null };
+    const project = { id: uid(), workspaceId: body.workspaceId, name, path: dir, git: null, trusted: true };
     db.projects.push(project);
     const agent = newAgent(project);
     broadcastMeta();
@@ -1374,7 +1390,7 @@ async function api(req, res, url) {
     if (made.error) return json(res, 400, { error: made.error }), true;
     let project = db.projects.find((p) => p.path === made.path);
     if (!project) {
-      project = { id: uid(), workspaceId: body.workspaceId, name: path.basename(made.path), path: made.path, git: null };
+      project = { id: uid(), workspaceId: body.workspaceId, name: path.basename(made.path), path: made.path, git: null, trusted: false };
       db.projects.push(project);
     }
     const agent = newAgent(project);
@@ -1532,7 +1548,7 @@ async function handleRequest(req, res) {
   res.writeHead(200, {
     'content-type': MIME[ext] || 'application/octet-stream',
     'cache-control': file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
-    ...(ext === '.html' ? { 'content-security-policy': frameAncestors(), 'referrer-policy': 'same-origin' } : {}),
+    ...(ext === '.html' ? { 'content-security-policy': `${frameAncestors()}; img-src 'self' data: blob:`, 'referrer-policy': 'same-origin' } : {}),
   });
   fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }

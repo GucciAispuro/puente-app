@@ -1,4 +1,5 @@
 export default {
+  'Antigravity runs the hooks and MCP servers a folder brings without asking, so it does not start in one you have not trusted. If you know where this folder comes from, press "Trust this folder" and send your message again.': 'Antigravity ejecuta sin preguntar los hooks y servidores MCP que trae una carpeta, así que no arranca en una en la que no has confiado. Si sabes de dónde viene esta carpeta, presiona «Confiar en esta carpeta» y manda tu mensaje otra vez.',
   // agents.mjs
   '… {n} more characters': '… {n} caracteres más',
   '[image]': '[imagen]',

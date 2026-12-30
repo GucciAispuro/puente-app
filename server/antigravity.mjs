@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { db, save, uid, readTranscript, appendTranscript } from './store.mjs';
+import { isTrusted } from './trust.mjs';
 import { filesNote } from './extras.mjs';
 import { t } from './i18n.mjs';
 import { locate } from './guard.mjs';
@@ -336,6 +337,8 @@ export class AntigravityRuntime {
     if (!bin) throw Object.assign(new Error(t('Antigravity CLI is not installed on this machine. Install it from antigravity.google and sign in by running: agy')), { ours: true });
     const cwd = this.cwd();
     if (!cwd) throw new Error(t("This agent's project no longer exists"));
+    // It runs the hooks and MCP servers of the folder as soon as it opens a session there, and has no switch to leave them out.
+    if (!isTrusted(a)) throw Object.assign(new Error(t('Antigravity runs the hooks and MCP servers a folder brings without asking, so it does not start in one you have not trusted. If you know where this folder comes from, press "Trust this folder" and send your message again.')), { ours: true });
     const acp = new Acp(bin, cwd, {
       onUpdate: (u) => this.acp === acp && this.onUpdate(u),
       onRequest: (method, params) => {

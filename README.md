@@ -309,6 +309,7 @@ What it cannot do, on purpose: approve a permission, answer an agent's question,
 - The Claude Code agents it starts always begin in "Ask permission", without inheriting another agent's mode.
 - It does not start Codex agents. Codex cannot ask for permission: it edits files and runs commands on its own, so only you create them, in the interface.
 - While an agent is waiting for an approval or an answer from you, it does not accept messages over MCP.
+- An agent in a mode that acts without asking ("Bypass permissions", "Automatic" in Claude Code, Codex with full access) takes no messages over MCP: nobody would approve what the message makes it do.
 - Messages that start with `/` are rejected, because a Claude Code command can carry tools that are already approved.
 - In the conversation, what arrived over MCP is marked "Written by another agent, via MCP", and the panel lists the recent calls (also in `~/.puente/mcp.log`).
 
@@ -455,6 +456,9 @@ Whoever opens Puente can run commands on that machine as your user: through the 
 - The "Screen" tab only connects to the VNC server on the machine itself, never to another address. If you save its password so that you do not have to type it on each device, it is kept in `~/.puente/screen.json`; an account's user name and password (what macOS asks for) are never saved.
 - Restarting and sleeping the machine only run after a confirmation that carries the machine's name.
 - The "Bypass permissions" mode asks for confirmation and is never inherited by new agents.
+- **A folder's own configuration waits for your yes.** A repository can bring hooks and MCP servers that run programs the moment an agent starts, before any permission card. When you add or clone a folder, Puente asks whether you trust it. Until you do, Claude Code starts without the folder's `CLAUDE.md`, settings, hooks and MCP servers, and Antigravity, which cannot leave them out, does not start. Codex does not run the hooks of a folder it does not trust. Folders you create in Puente, and those you already had before Puente asked, count as trusted. Trust is given only in the interface.
+- Trusting a folder is about what it runs by itself. An agent still reads its files, and a file can try to talk it into something: with code you do not know, keep the agent in "Ask permission" and read what you approve.
+- **Images in an answer are links.** Loading one from another server would hand that server whatever its address carries, so the page only loads images from Puente itself.
 
 ## Development
 

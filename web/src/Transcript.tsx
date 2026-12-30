@@ -314,6 +314,27 @@ function ImagePreview({ href, name, contentType, onClose }: { href: string; name
   );
 }
 
+/**
+ * An image an agent wrote into its answer. It is a link, never loaded by
+ * itself: asking another server for it would hand that server whatever the
+ * address carries, and an agent can be talked into putting your data there.
+ */
+function TranscriptImage({ src, alt }: ComponentProps<'img'>) {
+  if (!src) return alt ? <>{alt}</> : null;
+  let from = '';
+  try {
+    from = new URL(src).host;
+  } catch {
+    // a file on this machine
+  }
+  const name = alt || t('Image');
+  return (
+    <TranscriptLink href={transcriptUrl(src, 'href')} title={from ? src : undefined}>
+      {from ? t('{name} (image at {host})', { name, host: from }) : name}
+    </TranscriptLink>
+  );
+}
+
 function TranscriptLink({ href, ...props }: ComponentProps<'a'>) {
   const [preview, setPreview] = useState(false);
   const trigger = useRef<HTMLAnchorElement>(null);
@@ -345,6 +366,7 @@ const Prose = memo(function Prose({ text }: { text: string }) {
         urlTransform={transcriptUrl}
         components={{
           a: ({ node: _n, ...p }) => <TranscriptLink {...p} />,
+          img: ({ node: _n, ...p }) => <TranscriptImage {...p} />,
           table: ({ node: _n, ...p }) => (
             <div className="table-wrap">
               <table {...p} />

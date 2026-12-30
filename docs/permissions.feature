@@ -16,6 +16,11 @@ Feature: Another program cannot approve for the person
     When another program sends "/permissions" through MCP
     Then it is refused
 
+  Scenario: An agent that acts without asking takes no messages through MCP
+    Given agents in bypassPermissions, auto, danger-full-access and the bypass of Antigravity
+    When another program writes to each of them through MCP
+    Then every message is refused and none of the agents starts
+
   Scenario: An agent started through MCP asks for permission, whatever the last one did
     Given the last agent of the project ran without permissions
     When another program starts an agent through MCP
@@ -39,3 +44,33 @@ Feature: The mode without permissions is not inherited
   Scenario: A mode that is not one of the engine's is not accepted
     When the interface sets a Codex agent to bypassPermissions, or a Claude Code agent to danger-full-access
     Then the agent keeps the mode it had
+
+Feature: A folder's own configuration runs only once the person trusts it
+  Scenario: A folder that was added starts untrusted, and one from before stays trusted
+    Given a project saved before Puente asked about trust
+    When the person adds another folder
+    Then the first is trusted and the second is not
+
+  Scenario: Claude Code leaves out the configuration of a folder nobody trusted
+    When a Claude Code agent starts in a folder that is not trusted
+    Then it is started with the person's own configuration only
+    And once the person trusts the folder, the next message starts it with the folder's too
+
+  Scenario: Antigravity does not start in a folder nobody trusted
+    When the person writes to an Antigravity agent in a folder that is not trusted
+    Then no session is opened and the conversation says why
+    And once the person trusts the folder, it works
+
+  Scenario: Only the interface can trust a folder
+    When another program tries to trust a folder through MCP
+    Then it is refused and the folder stays untrusted
+
+  Scenario: Looking at a folder does not run the program its git settings name
+    Given a folder whose git settings name a program for every status
+    When the person adds it
+    Then its branch is shown and the program did not run
+
+Feature: An answer cannot send data out by itself
+  Scenario: The page loads images only from Puente itself
+    When the interface is opened
+    Then its policy allows images from this same address and no other

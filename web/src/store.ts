@@ -64,7 +64,7 @@ export type Agent = {
   updatedAt: number;
 };
 
-export type Project = { id: string; workspaceId: string; name: string; path: string; git: { branch: string; dirty: number } | null; pinned?: boolean; logToRepo?: boolean };
+export type Project = { id: string; workspaceId: string; name: string; path: string; git: { branch: string; dirty: number } | null; pinned?: boolean; logToRepo?: boolean; trusted?: boolean };
 export type Workspace = { id: string; name: string };
 export type Model = { value: string; name: string; description: string; efforts: string[] };
 export type Limit = { key: string; utilization: number; resetsAt: number; status: string };

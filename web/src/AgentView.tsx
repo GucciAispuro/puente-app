@@ -41,10 +41,28 @@ export function AgentView({ agent, project }: { agent: Agent; project: Project }
               <Permission agent={agent} project={project} req={req} />
             </Attention>
           ))}
+          {project?.trusted === false && agent.engine !== 'codex' && <TrustFolder agent={agent} project={project} />}
           <Composer agent={agent} started={!!agent.sessionId || items.length > 0} />
         </div>
       </div>
     </section>
+  );
+}
+
+/** A folder that was added or cloned: what it brings for the engines stays off until the person says they trust it. */
+function TrustFolder({ agent, project }: { agent: Agent; project: Project }) {
+  return (
+    <div className="trust-folder" role="note">
+      <p>
+        <strong>{t('Do you trust the folder {name}?', { name: project.name })}</strong>{' '}
+        {agent.engine === 'antigravity'
+          ? t('Antigravity does not start here until you do. A folder can bring hooks and MCP servers that run programs on this machine without asking.')
+          : t('Its CLAUDE.md, settings, hooks and MCP servers stay off until you do. They can run programs on this machine without asking.')}
+      </p>
+      <button className="btn btn-sm" onClick={() => cmd('trustProject', { id: project.id })}>
+        {t('Trust this folder')}
+      </button>
+    </div>
   );
 }
 

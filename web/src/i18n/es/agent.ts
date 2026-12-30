@@ -1,4 +1,9 @@
 const dict: Record<string, string> = {
+  // AgentView.tsx: a folder not trusted yet
+  'Do you trust the folder {name}?': '¿Confías en la carpeta {name}?',
+  'Antigravity does not start here until you do. A folder can bring hooks and MCP servers that run programs on this machine without asking.': 'Antigravity no arranca aquí hasta que lo digas. Una carpeta puede traer hooks y servidores MCP que ejecutan programas en esta máquina sin preguntar.',
+  'Its CLAUDE.md, settings, hooks and MCP servers stay off until you do. They can run programs on this machine without asking.': 'Su CLAUDE.md, ajustes, hooks y servidores MCP quedan apagados hasta que lo digas. Pueden ejecutar programas en esta máquina sin preguntar.',
+  'Trust this folder': 'Confiar en esta carpeta',
   // format.ts
   'just now': 'hace un momento',
   '{m} min ago': 'hace {m} min',

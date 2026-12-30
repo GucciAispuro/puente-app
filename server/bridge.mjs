@@ -18,6 +18,7 @@ import { recordUsage, recordClaude } from './usage.mjs';
 import { CHANNEL_TOOLS, CHANNEL_TOOL_NAMES, channelActions } from './channel.mjs';
 import { CREW_TOOLS, CREW_TOOL_NAMES, crewCall } from './crew.mjs';
 import { REASONS, checkAll, patchTargets } from './guard.mjs';
+import { settingSourcesFor } from './trust.mjs';
 
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s);
 
@@ -112,13 +113,13 @@ const READ_ONLY = ['Read', 'Grep', 'Glob'];
 const CHANGES = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'KillShell', 'Agent', 'Task', 'WebFetch', 'WebSearch'];
 
 /** Ask Claude Code a question about the project. It can read files and nothing else. */
-async function consultClaude({ cwd, prompt, sessionId }) {
+async function consultClaude({ cwd, prompt, sessionId, settingSources }) {
   const q = query({
     prompt,
     options: {
       ...claudeLaunch(),
       cwd,
-      settingSources: ['user', 'project', 'local'],
+      settingSources,
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       permissionMode: 'default',
       allowedTools: READ_ONLY,
@@ -275,7 +276,7 @@ export async function handleBridge(req, res, rt) {
       if (!prompt) return reply({ content: [{ type: 'text', text: 'Missing "prompt".' }], isError: true });
       // Codex reports this call itself, so the conversation already shows it.
       try {
-        const r = await consultClaude({ cwd: rt.cwd(), prompt, sessionId: rt.agent.claudeSession });
+        const r = await consultClaude({ cwd: rt.cwd(), prompt, sessionId: rt.agent.claudeSession, settingSources: settingSourcesFor(rt.agent) });
         // The session carries its running total, so this is what the consultations cost so far, not a sum to add to.
         const a = rt.agent;
         const grew = { usd: Math.max(0, r.total - (a.claudeCostUsd || 0)), tokens: Math.max(0, r.tokens - (a.claudeTokens || 0)) };

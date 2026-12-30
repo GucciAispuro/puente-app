@@ -5980,6 +5980,23 @@ button.seat-name:hover {
 
 /* ---- an engine Puente cannot stop before an edit ---- */
 
+.trust-folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--warn, #c98a1b);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.trust-folder p {
+  flex: 1 1 280px;
+  margin: 0;
+}
+
 .agent-id .unguarded,
 .seat-unguarded {
   padding: 0 6px;

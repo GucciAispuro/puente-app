@@ -1,4 +1,6 @@
 const dict: Record<string, string> = {
+  'Image': 'Imagen',
+  '{name} (image at {host})': '{name} (imagen en {host})',
   // Transcript.tsx
   'Claim': 'Tomar',
   'Release': 'Liberar',

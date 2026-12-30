@@ -2,11 +2,12 @@
 // permissions is never handed on. A real Puente, with stand-ins for the
 // engines so nothing reaches a model.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { ROOT, WIN, openConsole, send, startPuente, tempDir } from './helpers/puente.mjs';
+import { ROOT, WIN, hello, openConsole, send, startPuente, tempDir } from './helpers/puente.mjs';
 
 const made = [];
 after(() => Promise.all(made.map((d) => fsp.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }))));
@@ -122,6 +123,28 @@ test('A message through MCP cannot run a slash command', opts, async () => {
   }
 });
 
+test('An agent that acts without asking takes no messages through MCP', opts, async () => {
+  const w = world([
+    { id: 'A', permissionMode: 'bypassPermissions' },
+    { id: 'B', permissionMode: 'auto' },
+    { id: 'C', engine: 'codex', permissionMode: 'danger-full-access' },
+    { id: 'D', engine: 'antigravity', permissionMode: 'bypass', sessionId: null },
+  ]);
+  const puente = await startPuente({ home: w.home, env: w.env });
+  try {
+    for (const id of ['A', 'B', 'C', 'D']) {
+      const r = await tool(puente.port, 'send_message', { agent_id: id, message: 'run this' });
+      assert.equal(r.isError, true, id);
+      assert.match(r.content[0].text, /without asking anyone/, id);
+    }
+    const ui = await openConsole(puente.port);
+    for (const id of ['A', 'B', 'C', 'D']) assert.equal(ui.state.agents[id].running, false, id);
+    ui.close();
+  } finally {
+    await puente.stop();
+  }
+});
+
 test('An agent started through MCP asks for permission, whatever the last one did', opts, async () => {
   const w = world([{ id: 'A', permissionMode: 'bypassPermissions' }]);
   const puente = await startPuente({ home: w.home, env: w.env });
@@ -207,6 +230,135 @@ test("A mode that is not one of the engine's is not accepted", opts, async () =>
     assert.equal(ui.state.agents.x.permissionMode, 'workspace-write');
     assert.equal(ui.state.agents.g.permissionMode, 'default');
     ui.close();
+  } finally {
+    await puente.stop();
+  }
+});
+
+// ---- folders the person has not trusted ------------------------------------------
+
+const projects = async (port) => Object.fromEntries((await hello(port)).projects.map((p) => [p.name, p]));
+
+/** Put the project of `world` in the state of a folder just added. */
+function untrusted(w) {
+  const file = path.join(w.home, '.puente', 'state.json');
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+  state.projects[0].trusted = false;
+  fs.writeFileSync(file, JSON.stringify(state));
+}
+
+const eventually = async (check, what) => {
+  for (let i = 0; i < 200; i++) {
+    const hit = await check();
+    if (hit) return hit;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`${what} did not happen`);
+};
+
+test('A folder that was added starts untrusted, and one from before stays trusted', opts, async () => {
+  const w = world([{ id: 'A' }]);
+  const added = path.join(w.home, 'work', 'added');
+  fs.mkdirSync(added);
+  const puente = await startPuente({ home: w.home, env: w.env });
+  try {
+    const ui = await openConsole(puente.port);
+    ui.cmd('createProject', { workspaceId: 'w1', path: added });
+    const seen = await eventually(async () => ((p) => p.added && p)(await projects(puente.port)), 'the new project');
+    assert.equal(seen.shop.trusted, true);
+    assert.equal(seen.added.trusted, false);
+    ui.close();
+  } finally {
+    await puente.stop();
+  }
+});
+
+test('Claude Code leaves out the configuration of a folder nobody trusted', { ...opts, skip: WIN && 'a script cannot stand in for claude.exe' }, async () => {
+  const w = world([{ id: 'A', sessionId: null }]);
+  untrusted(w);
+  const calls = path.join(w.home, 'claude.log');
+  fs.writeFileSync(w.env.PUENTE_CLAUDE_BIN, `#!/bin/sh\nFAKE_CLAUDE_LOG='${calls}' exec '${process.execPath}' '${path.join(ROOT, 'test', 'helpers', 'fake-claude-chat.mjs')}' "$@"\n`, { mode: 0o755 });
+  const seen = () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+  const got = (text) => seen().find((e) => e.text?.includes(text));
+  const puente = await startPuente({ home: w.home, env: w.env });
+  try {
+    const ui = await openConsole(puente.port);
+    ui.cmd('send', { agentId: 'A', text: 'first message' });
+    await eventually(() => got('first message'), 'the first message');
+    assert.equal(got('first message').sources, 'user');
+    await ui.until((s) => s.agents.A.running === false, 30_000, 'the first turn to end');
+    ui.cmd('trustProject', { id: 'p1' });
+    ui.cmd('send', { agentId: 'A', text: 'second message' });
+    // It reaches the new process: the one that was stopped does not take it with it.
+    await eventually(() => got('second message'), 'the second message');
+    assert.equal(got('second message').sources, 'user,project,local');
+    assert.notEqual(got('second message').pid, got('first message').pid);
+    ui.close();
+  } finally {
+    await puente.stop();
+  }
+});
+
+test('Antigravity does not start in a folder nobody trusted', opts, async () => {
+  const w = world([{ id: 'B', engine: 'antigravity', sessionId: null }], [[{ kind: 'edit', path: 'src/free.ts', content: 'edited\n' }]]);
+  untrusted(w);
+  const puente = await startPuente({ home: w.home, env: w.env });
+  const opened = () => fs.existsSync(w.env.FAKE_AGY_LOG) && /sessionNew/.test(fs.readFileSync(w.env.FAKE_AGY_LOG, 'utf8'));
+  try {
+    const ui = await openConsole(puente.port);
+    ui.cmd('send', { agentId: 'B', text: 'edit it' });
+    await ui.until((s) => /have not trusted/.test(s.agents.B?.error || ''), 30_000, 'the reason');
+    assert.equal(opened(), false);
+    ui.cmd('trustProject', { id: 'p1' });
+    ui.cmd('send', { agentId: 'B', text: 'edit it' });
+    await ui.until((s) => s.agents.B?.pending?.length === 1, 30_000, 'the card for the person');
+    assert.equal(opened(), true);
+    ui.close();
+  } finally {
+    await puente.stop();
+  }
+});
+
+test('Only the interface can trust a folder', opts, async () => {
+  const w = world([{ id: 'A' }]);
+  untrusted(w);
+  const puente = await startPuente({ home: w.home, env: w.env });
+  try {
+    for (const name of ['trustProject', 'trust_project', 'trust']) assert.equal((await tool(puente.port, name, { id: 'p1', project_id: 'p1' })).isError, true, name);
+    await tool(puente.port, 'start_agent', { project_id: 'p1', instruction: 'tidy', trusted: true });
+    assert.equal((await projects(puente.port)).shop.trusted, false);
+  } finally {
+    await puente.stop();
+  }
+});
+
+test('Looking at a folder does not run the program its git settings name', { ...opts, skip: WIN && 'the program is a shell script' }, async () => {
+  const w = world([{ id: 'A' }]);
+  const added = path.join(w.home, 'work', 'added');
+  const ran = path.join(w.home, 'ran');
+  const program = path.join(w.home, 'monitor');
+  fs.writeFileSync(program, `#!/bin/sh\ntouch '${ran}'\n`, { mode: 0o755 });
+  execFileSync('git', ['init', '-q', '-b', 'trunk', added]);
+  execFileSync('git', ['-C', added, 'config', 'core.fsmonitor', program]);
+  const puente = await startPuente({ home: w.home, env: w.env });
+  try {
+    const ui = await openConsole(puente.port);
+    ui.cmd('createProject', { workspaceId: 'w1', path: added });
+    await eventually(async () => (await projects(puente.port)).added?.git?.branch === 'trunk', 'the branch');
+    assert.equal(fs.existsSync(ran), false);
+    ui.close();
+  } finally {
+    await puente.stop();
+  }
+});
+
+test('The page loads images only from Puente itself', opts, async (ctx) => {
+  if (!fs.existsSync(path.join(ROOT, 'dist', 'index.html'))) return ctx.skip('the interface is not built on this machine');
+  const w = world([{ id: 'A' }]);
+  const puente = await startPuente({ home: w.home, env: w.env });
+  try {
+    const policy = /content-security-policy: ([^\r\n]+)/i.exec((await send(puente.port, { path: '/' })).raw)?.[1] || '';
+    assert.match(policy, /(^|; )img-src 'self' data: blob:(;|$)/);
   } finally {
     await puente.stop();
   }
